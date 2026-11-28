@@ -12513,6 +12513,13 @@
       "rarity": "",
       "sourceId": "58",
       "updatedAt": "2026-11-28T18:43:10.188Z"
+    },
+    "quartz:45": {
+      "name": "Огненные тяги",
+      "price": null,
+      "rarity": "",
+      "sourceId": "64",
+      "updatedAt": "2026-11-28T18:45:26.955Z"
     }
   },
   "history": {
@@ -42905,6 +42912,20 @@
           "rarity": "",
           "sourceId": "58",
           "updatedAt": "2026-11-28T18:43:10.188Z"
+        }
+      }
+    ],
+    "quartz:45": [
+      {
+        "at": "2026-11-28T18:45:26.955Z",
+        "action": "approve",
+        "before": null,
+        "after": {
+          "name": "Огненные тяги",
+          "price": null,
+          "rarity": "",
+          "sourceId": "64",
+          "updatedAt": "2026-11-28T18:45:26.955Z"
         }
       }
     ]
