@@ -12520,6 +12520,13 @@
       "rarity": "",
       "sourceId": "64",
       "updatedAt": "2026-11-28T18:45:26.955Z"
+    },
+    "quartz:41": {
+      "name": "Весельчаки",
+      "price": null,
+      "rarity": "",
+      "sourceId": "63",
+      "updatedAt": "2026-11-28T18:45:30.704Z"
     }
   },
   "history": {
@@ -42926,6 +42933,20 @@
           "rarity": "",
           "sourceId": "64",
           "updatedAt": "2026-11-28T18:45:26.955Z"
+        }
+      }
+    ],
+    "quartz:41": [
+      {
+        "at": "2026-11-28T18:45:30.704Z",
+        "action": "approve",
+        "before": null,
+        "after": {
+          "name": "Весельчаки",
+          "price": null,
+          "rarity": "",
+          "sourceId": "63",
+          "updatedAt": "2026-11-28T18:45:30.704Z"
         }
       }
     ]
