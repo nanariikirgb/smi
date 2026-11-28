@@ -12464,6 +12464,13 @@
       "rarity": "",
       "sourceId": "57",
       "updatedAt": "2026-11-28T18:41:09.613Z"
+    },
+    "quartz:57": {
+      "name": "Открытая дверь",
+      "price": null,
+      "rarity": "",
+      "sourceId": "56",
+      "updatedAt": "2026-11-28T18:41:13.231Z"
     }
   },
   "history": {
@@ -42758,6 +42765,20 @@
           "rarity": "",
           "sourceId": "57",
           "updatedAt": "2026-11-28T18:41:09.613Z"
+        }
+      }
+    ],
+    "quartz:57": [
+      {
+        "at": "2026-11-28T18:41:13.231Z",
+        "action": "approve",
+        "before": null,
+        "after": {
+          "name": "Открытая дверь",
+          "price": null,
+          "rarity": "",
+          "sourceId": "56",
+          "updatedAt": "2026-11-28T18:41:13.231Z"
         }
       }
     ]
