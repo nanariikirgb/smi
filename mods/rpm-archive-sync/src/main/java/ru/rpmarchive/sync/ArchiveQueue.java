@@ -41,9 +41,11 @@ public final class ArchiveQueue implements AutoCloseable {
     private static final Gson JSON = new Gson();
     private static final int LIMIT = 8192;
     private static final int BATCH = 32;
-    private static final int RESPONSE_LIMIT = 4096;
+    private static final int RESPONSE_LIMIT = 65536;
+    private static final int MAX_ATTEMPTS = 3;
 
     private record Snapshot(int version, List<ArchiveItem> pending, List<String> confirmed) {}
+    private final String server;
     private final Path directory;
     private final URI endpoint;
     private final String token;
@@ -69,15 +71,19 @@ public final class ArchiveQueue implements AutoCloseable {
     private boolean flushScheduled;
     private boolean active;
     private volatile String status = "";
-    private volatile int cached;
+    // Published by the disk worker only after a successful read or atomic save.
+    private volatile List<ArchiveItem> cachedItems;
+    private volatile boolean cacheReadFailed;
     private volatile boolean sending;
     private int remaining;
     private int sent;
+    private int attempt;
     private boolean closed;
     private CompletableFuture<HttpResponse<byte[]>> inFlight;
 
     public ArchiveQueue(Path dataDir, String server, URI endpoint, String token) {
-        this.directory = dataDir.resolve(digest(server + "\n" + endpoint.toASCIIString()));
+        this.server = server;
+        this.directory = directory(dataDir, server, endpoint);
         this.endpoint = endpoint;
         this.token = token;
         worker.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
@@ -100,7 +106,13 @@ public final class ArchiveQueue implements AutoCloseable {
     }
 
     String status() { return status; }
-    int cached() { return cached; }
+    String server() { return server; }
+    List<ArchiveItem> cachedItems() { return cachedItems; }
+    boolean cacheReadFailed() { return cacheReadFailed; }
+    int cached() {
+        var items = cachedItems;
+        return items == null ? 0 : items.size();
+    }
     boolean sending() { return sending; }
 
     synchronized void sendCached() {
@@ -111,6 +123,7 @@ public final class ArchiveQueue implements AutoCloseable {
             if (!flushIncoming()) { finish("Не удалось открыть кэш"); return; }
             remaining = pending.size();
             sent = 0;
+            attempt = 0;
             if (remaining == 0) { finish("Кэш пуст"); return; }
             sendNextBatch();
         });
@@ -122,12 +135,17 @@ public final class ArchiveQueue implements AutoCloseable {
     }
 
     private void sendNextBatch() {
+        synchronized (this) {
+            if (!active || closed) { finish("Отправка прервана. Остаток в кэше"); return; }
+        }
+        attempt++;
+        status = "Отправлено: " + sent + " / " + (sent + remaining) + " · попытка " + attempt;
         try {
-            if (http == null) http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(6))
+            if (http == null) http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15))
                     .followRedirects(HttpClient.Redirect.NEVER).build();
             var batch = pending.entrySet().stream().limit(Math.min(BATCH, remaining)).map(Map.Entry::copyOf).toList();
             String body = JSON.toJson(Map.of("items", batch.stream().map(Map.Entry::getValue).toList()));
-            HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(15))
+            HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(45))
                     .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
                     .header("X-RPM-Submission", "manual").POST(HttpRequest.BodyPublishers.ofString(body)).build();
             synchronized (this) {
@@ -136,7 +154,52 @@ public final class ArchiveQueue implements AutoCloseable {
                 inFlight.whenComplete((response, error) -> dispatchResult(batch, response, error));
             }
         } catch (RuntimeException e) {
-            finish("Ошибка соединения. Повторите отправку");
+            networkFailure(e);
+        }
+    }
+
+    private void retryOrFinish(String reason, boolean retryable, long retryAfter) {
+        synchronized (this) {
+            if (!active || closed) { finish("Отправка прервана. Остаток в кэше"); return; }
+            if (retryable && attempt < MAX_ATTEMPTS && retryAfter <= 60) {
+                long delay = Math.max(retryAfter, 2L * attempt);
+                status = reason + ". Повтор через " + delay + " сек.";
+                worker.schedule(this::sendNextBatch, delay, TimeUnit.SECONDS);
+                return;
+            }
+        }
+        finish(reason + ". Остаток в кэше");
+    }
+
+    private void networkFailure(Throwable error) {
+        Throwable cause = error;
+        while ((cause instanceof java.util.concurrent.CompletionException ||
+                cause instanceof java.util.concurrent.ExecutionException) && cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        String reason;
+        boolean retryable = false;
+        if (cause instanceof java.util.concurrent.CancellationException) reason = "Отправка отменена";
+        else if (cause instanceof java.net.http.HttpTimeoutException) { reason = "Тайм-аут соединения или ответа"; retryable = true; }
+        else if (cause instanceof javax.net.ssl.SSLException) reason = "Ошибка TLS/SSL";
+        else if (cause instanceof java.net.UnknownHostException ||
+                cause instanceof java.nio.channels.UnresolvedAddressException) { reason = "Ошибка DNS"; retryable = true; }
+        else if (cause instanceof java.io.IOException) { reason = "Обрыв соединения"; retryable = true; }
+        else reason = "Ошибка запроса";
+        // Never log exception messages, request headers, token, or item contents.
+        LOG.warn("Archive upload failed: {} (attempt {}/{})", cause.getClass().getSimpleName(), attempt, MAX_ATTEMPTS);
+        retryOrFinish(reason, retryable, 0);
+    }
+
+    private static long retryAfter(HttpResponse<byte[]> response) {
+        String raw = response.headers().firstValue("Retry-After").orElse("");
+        if (raw.isBlank()) return 0;
+        try { return Math.max(0, Long.parseLong(raw)); }
+        catch (NumberFormatException ignored) {
+            try {
+                return Math.max(0, java.time.Duration.between(java.time.Instant.now(),
+                    java.time.ZonedDateTime.parse(raw, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()).toSeconds() + 1);
+            } catch (RuntimeException invalid) { return 60; }
         }
     }
 
@@ -148,15 +211,28 @@ public final class ArchiveQueue implements AutoCloseable {
                 inFlight = null;
             }
             if (error != null) {
-                finish("Нет связи. Остаток сохранён в кэше");
+                networkFailure(error);
                 return;
             }
             if (response.statusCode() != 200) {
-                finish("Ошибка HTTP " + response.statusCode() + ". Остаток в кэше");
+                int code = response.statusCode();
+                String reason = switch (code) {
+                    case 400 -> "HTTP 400: некорректные данные";
+                    case 401 -> "HTTP 401: проверьте токен";
+                    case 403 -> "HTTP 403: доступ запрещён";
+                    case 429 -> "HTTP 429: лимит запросов";
+                    case 503 -> "HTTP 503: сервер временно недоступен";
+                    case 504 -> "HTTP 504: тайм-аут сервера";
+                    default -> "Ошибка HTTP " + code;
+                };
+                LOG.warn("Archive upload returned HTTP {} (attempt {}/{})", code, attempt, MAX_ATTEMPTS);
+                retryOrFinish(reason, code == 408 || code == 429 || code == 500 ||
+                    code == 502 || code == 503 || code == 504, retryAfter(response));
                 return;
             }
             if (!acknowledged(response.body(), batch.size())) {
-                finish("Сайт не подтвердил приём. Остаток в кэше");
+                LOG.warn("Archive upload: invalid acknowledgement");
+                retryOrFinish("Сайт не подтвердил приём", true, 0);
                 return;
             }
             for (var entry : batch) {
@@ -167,6 +243,7 @@ public final class ArchiveQueue implements AutoCloseable {
             dirty = true;
             sent += batch.size();
             remaining -= batch.size();
+            attempt = 0;
             if (!flushIncoming()) { finish("Ошибка записи кэша"); return; }
             if (remaining > 0) sendNextBatch();
             else finish("Обработано сайтом: " + sent);
@@ -205,9 +282,11 @@ public final class ArchiveQueue implements AutoCloseable {
                 dirty = true;
             }
             if (dirty) save();
-            cached = pending.size();
+            if (cachedItems == null) cachedItems = List.copyOf(pending.values());
+            cacheReadFailed = false;
             return true;
         } catch (IOException | RuntimeException e) {
+            cacheReadFailed = true;
             storageRetryAt = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
             warn("Cannot read or write the archive queue. Check disk space, state.json and other running game instances.");
             return false;
@@ -220,36 +299,55 @@ public final class ArchiveQueue implements AutoCloseable {
                 StandardOpenOption.WRITE, StandardOpenOption.CREATE);
         if (lock == null) lock = lockChannel.tryLock();
         if (lock == null) throw new IOException("Queue is busy");
-        Path file = directory.resolve("state.json");
-        if (Files.exists(file)) {
-            if (Files.size(file) > 16 * 1024 * 1024) throw new IOException("Queue too large");
-            Snapshot state;
-            try (BufferedReader input = Files.newBufferedReader(file)) {
-                state = JSON.fromJson(input, Snapshot.class);
-            }
-            if (state == null || state.version != 1 || state.confirmed == null || state.pending == null
-                    || state.confirmed.size() > LIMIT || state.pending.size() > LIMIT
-                    || state.confirmed.stream().anyMatch(s -> s == null || s.length() != 64)
-                    || state.pending.stream().anyMatch(i -> i == null || i.name() == null || i.material() == null)) {
-                throw new IOException("Invalid queue");
-            }
-            confirmed.addAll(state.confirmed);
-            for (ArchiveItem item : state.pending) {
-                if (CatalogModels.contains(item.material(), item.customModelData())) pending.put(digest(JSON.toJson(item)), item);
-                else dirty = true;
-            }
+        Snapshot state = readSnapshot(directory);
+        confirmed.addAll(state.confirmed);
+        for (ArchiveItem item : state.pending) {
+            if (CatalogModels.contains(item.material(), item.customModelData())) pending.put(digest(JSON.toJson(item)), item);
+            else dirty = true;
         }
         loaded = true;
     }
 
+    private static Path directory(Path dataDir, String server, URI endpoint) {
+        return dataDir.resolve(digest(server + "\n" + endpoint.toASCIIString()));
+    }
+
+    // The writer atomically replaces state.json, so readers never need to take its file lock.
+    static List<ArchiveItem> readCachedItems(Path dataDir, String server, URI endpoint) throws IOException {
+        return readSnapshot(directory(dataDir, server, endpoint)).pending.stream()
+                .filter(i -> CatalogModels.contains(i.material(), i.customModelData())).distinct().toList();
+    }
+
+    private static Snapshot readSnapshot(Path directory) throws IOException {
+        Path file = directory.resolve("state.json");
+        Snapshot state;
+        try {
+            if (Files.size(file) > 16 * 1024 * 1024) throw new IOException("Queue too large");
+            try (BufferedReader input = Files.newBufferedReader(file)) {
+                state = JSON.fromJson(input, Snapshot.class);
+            }
+        } catch (java.nio.file.NoSuchFileException missing) {
+            return new Snapshot(1, List.of(), List.of());
+        }
+        if (state == null || state.version != 1 || state.confirmed == null || state.pending == null
+                || state.confirmed.size() > LIMIT || state.pending.size() > LIMIT
+                || state.confirmed.stream().anyMatch(s -> s == null || s.length() != 64)
+                || state.pending.stream().anyMatch(i -> i == null || i.name() == null || i.material() == null)) {
+            throw new IOException("Invalid queue");
+        }
+        return state;
+    }
+
     private void save() throws IOException {
         Path temporary = directory.resolve("state.tmp");
+        var items = List.copyOf(pending.values());
         try (BufferedWriter output = Files.newBufferedWriter(temporary)) {
-            JSON.toJson(new Snapshot(1, List.copyOf(pending.values()), List.copyOf(confirmed)), output);
+            JSON.toJson(new Snapshot(1, items, List.copyOf(confirmed)), output);
         }
         try (FileChannel file = FileChannel.open(temporary, StandardOpenOption.WRITE)) { file.force(true); }
         Files.move(temporary, directory.resolve("state.json"), StandardCopyOption.REPLACE_EXISTING,
                 StandardCopyOption.ATOMIC_MOVE);
+        cachedItems = items;
         dirty = false;
     }
 
