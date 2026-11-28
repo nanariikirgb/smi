@@ -12506,6 +12506,13 @@
       "rarity": "",
       "sourceId": "59",
       "updatedAt": "2026-11-28T18:43:06.956Z"
+    },
+    "quartz:35": {
+      "name": "Огромный пион",
+      "price": null,
+      "rarity": "",
+      "sourceId": "58",
+      "updatedAt": "2026-11-28T18:43:10.188Z"
     }
   },
   "history": {
@@ -42884,6 +42891,20 @@
           "rarity": "",
           "sourceId": "59",
           "updatedAt": "2026-11-28T18:43:06.956Z"
+        }
+      }
+    ],
+    "quartz:35": [
+      {
+        "at": "2026-11-28T18:43:10.188Z",
+        "action": "approve",
+        "before": null,
+        "after": {
+          "name": "Огромный пион",
+          "price": null,
+          "rarity": "",
+          "sourceId": "58",
+          "updatedAt": "2026-11-28T18:43:10.188Z"
         }
       }
     ]
