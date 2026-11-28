@@ -12492,6 +12492,13 @@
       "rarity": "",
       "sourceId": "60",
       "updatedAt": "2026-11-28T18:42:59.966Z"
+    },
+    "quartz:43": {
+      "name": "Коралловый риф",
+      "price": null,
+      "rarity": "",
+      "sourceId": "61",
+      "updatedAt": "2026-11-28T18:43:03.340Z"
     }
   },
   "history": {
@@ -42842,6 +42849,20 @@
           "rarity": "",
           "sourceId": "60",
           "updatedAt": "2026-11-28T18:42:59.966Z"
+        }
+      }
+    ],
+    "quartz:43": [
+      {
+        "at": "2026-11-28T18:43:03.340Z",
+        "action": "approve",
+        "before": null,
+        "after": {
+          "name": "Коралловый риф",
+          "price": null,
+          "rarity": "",
+          "sourceId": "61",
+          "updatedAt": "2026-11-28T18:43:03.340Z"
         }
       }
     ]
