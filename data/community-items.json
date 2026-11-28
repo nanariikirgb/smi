@@ -12478,6 +12478,13 @@
       "rarity": "",
       "sourceId": "55",
       "updatedAt": "2026-11-28T18:41:16.919Z"
+    },
+    "quartz:40": {
+      "name": "Осенний урожай",
+      "price": null,
+      "rarity": "",
+      "sourceId": "62",
+      "updatedAt": "2026-11-28T18:42:56.380Z"
     }
   },
   "history": {
@@ -42800,6 +42807,20 @@
           "rarity": "",
           "sourceId": "55",
           "updatedAt": "2026-11-28T18:41:16.919Z"
+        }
+      }
+    ],
+    "quartz:40": [
+      {
+        "at": "2026-11-28T18:42:56.380Z",
+        "action": "approve",
+        "before": null,
+        "after": {
+          "name": "Осенний урожай",
+          "price": null,
+          "rarity": "",
+          "sourceId": "62",
+          "updatedAt": "2026-11-28T18:42:56.380Z"
         }
       }
     ]
