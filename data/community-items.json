@@ -12471,6 +12471,13 @@
       "rarity": "",
       "sourceId": "56",
       "updatedAt": "2026-11-28T18:41:13.231Z"
+    },
+    "quartz:67": {
+      "name": "Дыхание ящера",
+      "price": null,
+      "rarity": "",
+      "sourceId": "55",
+      "updatedAt": "2026-11-28T18:41:16.919Z"
     }
   },
   "history": {
@@ -42779,6 +42786,20 @@
           "rarity": "",
           "sourceId": "56",
           "updatedAt": "2026-11-28T18:41:13.231Z"
+        }
+      }
+    ],
+    "quartz:67": [
+      {
+        "at": "2026-11-28T18:41:16.919Z",
+        "action": "approve",
+        "before": null,
+        "after": {
+          "name": "Дыхание ящера",
+          "price": null,
+          "rarity": "",
+          "sourceId": "55",
+          "updatedAt": "2026-11-28T18:41:16.919Z"
         }
       }
     ]
