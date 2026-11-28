@@ -12499,6 +12499,13 @@
       "rarity": "",
       "sourceId": "61",
       "updatedAt": "2026-11-28T18:43:03.340Z"
+    },
+    "quartz:36": {
+      "name": "Жемчужина",
+      "price": null,
+      "rarity": "",
+      "sourceId": "59",
+      "updatedAt": "2026-11-28T18:43:06.956Z"
     }
   },
   "history": {
@@ -42863,6 +42870,20 @@
           "rarity": "",
           "sourceId": "61",
           "updatedAt": "2026-11-28T18:43:03.340Z"
+        }
+      }
+    ],
+    "quartz:36": [
+      {
+        "at": "2026-11-28T18:43:06.956Z",
+        "action": "approve",
+        "before": null,
+        "after": {
+          "name": "Жемчужина",
+          "price": null,
+          "rarity": "",
+          "sourceId": "59",
+          "updatedAt": "2026-11-28T18:43:06.956Z"
         }
       }
     ]
