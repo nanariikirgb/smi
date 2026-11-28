@@ -74,7 +74,7 @@ test('game observations and moderation share the existing catalogue and Redis', 
     UPSTASH_REDIS_REST_URL: redisUrl, UPSTASH_REDIS_REST_TOKEN: 'test-redis',
     GITHUB_CONTENTS_TOKEN: 'test-github',
   });
-  let community = { version: 1, items: { 'paper:99': { name: 'Известная модель' } }, history: {} };
+  let community = { version: 1, items: { 'paper:8': { name: 'Известная модель' } }, history: {} };
   let revision = 1, loseCommitResponse = false, redisOffline = false;
   const calls = [];
   const reply = (body, status = 200) => Response.json(body, { status });
@@ -143,8 +143,8 @@ test('game observations and moderation share the existing catalogue and Redis', 
   });
 
   await t.test('concurrent batches queue once, skip known names and require approval', async () => {
-    const items = [item(633, {material:'golden_chestplate'}), item(10, {material:'emerald'}),
-      item(80, {material:'sugar',price:null,rarity:''}), item(99, {price:null,rarity:''}), item(1), item(2)];
+    const items = [item(633, {material:'golden_chestplate'}), item(10, {material:'emerald',rarity:''}),
+      item(80, {material:'sugar',price:null,rarity:''}), item(8, {price:null,rarity:''}), item(1), item(2)];
     const replies = await Promise.all([upload(items), upload(items)]);
     for (const response of replies) {
       assert.equal(response.statusCode, 200);
@@ -163,7 +163,7 @@ test('game observations and moderation share the existing catalogue and Redis', 
     assert.equal(revision, 2);
     assert.equal(community.items['paper:1'].name, item(1).name);
     assert.equal(community.items['paper:2'], undefined);
-    assert.equal(community.items['paper:99'].name, 'Известная модель');
+    assert.equal(community.items['paper:8'].name, 'Известная модель');
     assert.equal((await list()).total, 1);
     assert.equal((await list('history')).total, 1);
     const second = (await list()).rows[0];
@@ -203,17 +203,17 @@ test('game observations and moderation share the existing catalogue and Redis', 
   await t.test('new rarity tags are accepted, missing rarity can be filled without overwriting a name or existing rarity', async () => {
     const validator = require('../lib/game-items').validateBatch;
     for (const rarity of ['Ultra','Collab','Collection']) {
-      assert.equal(validator({items:[item(99,{name:'',price:null,rarity})]})[0].suggestedRarity,rarity);
+      assert.equal(validator({items:[item(8,{name:'',price:null,rarity})]})[0].suggestedRarity,rarity);
     }
-    const sent=await upload([item(99,{name:'',price:null,rarity:'Ultra'})]);
+    const sent=await upload([item(8,{name:'',price:null,rarity:'Ultra'})]);
     assert.equal(sent.statusCode,200);
-    const row=(await list()).rows.find(r=>r.key==='paper:99'&&r.suggestedRarity==='Ultra');
+    const row=(await list()).rows.find(r=>r.key==='paper:8'&&r.suggestedRarity==='Ultra');
     assert.ok(row);
     const res=await moderate('game-approve',{method:'POST',cookie,body:{id:row.id,name:row.name,price:null,rarity:'Ultra'}});
     assert.equal(res.statusCode,200);
-    assert.equal(community.items['paper:99'].name,'Известная модель');
-    assert.equal(community.items['paper:99'].rarity,'Ultra');
-    assert.equal((await upload([item(99,{name:'',price:null,rarity:'Collab'})])).body.queued,0);
+    assert.equal(community.items['paper:8'].name,'Известная модель');
+    assert.equal(community.items['paper:8'].rarity,'Ultra');
+    assert.equal((await upload([item(8,{name:'',price:null,rarity:'Collab'})])).body.queued,0);
   });
 
 });
