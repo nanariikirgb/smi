@@ -12457,6 +12457,13 @@
       "price": 75000,
       "sourceId": "game-c1ffa724a540bc0477420f63e7aee6cfbdc83c1725da51fa7778b7a7ffff1927",
       "updatedAt": "2026-11-28T18:38:25.583Z"
+    },
+    "quartz:53": {
+      "name": "Материнская плата",
+      "price": null,
+      "rarity": "",
+      "sourceId": "57",
+      "updatedAt": "2026-11-28T18:41:09.613Z"
     }
   },
   "history": {
@@ -42737,6 +42744,20 @@
           "price": 75000,
           "sourceId": "game-c1ffa724a540bc0477420f63e7aee6cfbdc83c1725da51fa7778b7a7ffff1927",
           "updatedAt": "2026-11-28T18:38:25.583Z"
+        }
+      }
+    ],
+    "quartz:53": [
+      {
+        "at": "2026-11-28T18:41:09.613Z",
+        "action": "approve",
+        "before": null,
+        "after": {
+          "name": "Материнская плата",
+          "price": null,
+          "rarity": "",
+          "sourceId": "57",
+          "updatedAt": "2026-11-28T18:41:09.613Z"
         }
       }
     ]
