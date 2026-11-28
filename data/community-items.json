@@ -12485,6 +12485,13 @@
       "rarity": "",
       "sourceId": "62",
       "updatedAt": "2026-11-28T18:42:56.380Z"
+    },
+    "quartz:37": {
+      "name": "Святое пламя",
+      "price": null,
+      "rarity": "",
+      "sourceId": "60",
+      "updatedAt": "2026-11-28T18:42:59.966Z"
     }
   },
   "history": {
@@ -42821,6 +42828,20 @@
           "rarity": "",
           "sourceId": "62",
           "updatedAt": "2026-11-28T18:42:56.380Z"
+        }
+      }
+    ],
+    "quartz:37": [
+      {
+        "at": "2026-11-28T18:42:59.966Z",
+        "action": "approve",
+        "before": null,
+        "after": {
+          "name": "Святое пламя",
+          "price": null,
+          "rarity": "",
+          "sourceId": "60",
+          "updatedAt": "2026-11-28T18:42:59.966Z"
         }
       }
     ]
