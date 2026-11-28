@@ -119,7 +119,7 @@ final class ArchiveSettingsScreen extends Screen {
         String hint;
         if (queue == null) hint = "Для отправки зайдите на разрешённый сервер";
         else if (!send.active && !queue.sending()) hint = "Сначала сохраните настройки";
-        else hint = "В кэше: " + queue.cached() + "   " + queue.status();
+        else hint = "В кэше: " + queue.cached() + " · к отправке: " + queue.awaitingUpload() + "   " + queue.status();
         ctx.drawTextWithShadow(textRenderer, error.isEmpty() ? hint : error, x, y + 118,
                 error.isEmpty() ? 0xc8c8c8 : 0xff9999);
     }

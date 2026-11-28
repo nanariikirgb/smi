@@ -55,7 +55,7 @@ public final class ArchiveSyncClient implements ClientModInitializer {
         String host = info == null ? null : ArchiveConfig.normalizeServer(info.address);
         if (host == null || !config.servers().contains(host)) return;
         queue = new ArchiveQueue(FabricLoader.getInstance().getGameDir().resolve("rpm-archive-sync"),
-                host, config.endpoint(), config.token());
+                config.servers(), config.endpoint(), config.token());
         activeHandler = handler;
         queue.setActive(true);
         if (client.player != null && !(client.currentScreen instanceof CreativeInventoryScreen)) {

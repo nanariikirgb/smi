@@ -25,6 +25,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -44,8 +45,14 @@ public final class ArchiveQueue implements AutoCloseable {
     private static final int RESPONSE_LIMIT = 65536;
     private static final int MAX_ATTEMPTS = 3;
 
-    private record Snapshot(int version, List<ArchiveItem> pending, List<String> confirmed) {}
-    private final String server;
+    private record LegacySnapshot(int version, List<ArchiveItem> pending, List<String> confirmed) {}
+    private record Snapshot(int version, List<ArchiveItem> pending, List<ArchiveItem> sent,
+                            List<String> confirmed, List<String> migrated) {}
+    record CachedItem(ArchiveItem item, boolean sent) {}
+    private record CacheView(List<CachedItem> items, int awaitingUpload) {}
+    private record LoadedCache(Snapshot snapshot, boolean imported) {}
+    private final Path dataDir;
+    private final List<String> servers;
     private final Path directory;
     private final URI endpoint;
     private final String token;
@@ -57,7 +64,10 @@ public final class ArchiveQueue implements AutoCloseable {
 
     // These members belong to the worker. It serializes disk writes and acknowledgements.
     private final LinkedHashMap<String, ArchiveItem> pending = new LinkedHashMap<>();
+    private final LinkedHashMap<String, ArchiveItem> sentItems = new LinkedHashMap<>();
+    // Older versions kept only fingerprints for sent items. Retain them for deduplication.
     private final LinkedHashSet<String> confirmed = new LinkedHashSet<>();
+    private final LinkedHashSet<String> migrated = new LinkedHashSet<>();
     private FileChannel lockChannel;
     private FileLock lock;
     private boolean loaded;
@@ -72,7 +82,7 @@ public final class ArchiveQueue implements AutoCloseable {
     private boolean active;
     private volatile String status = "";
     // Published by the disk worker only after a successful read or atomic save.
-    private volatile List<ArchiveItem> cachedItems;
+    private volatile CacheView cacheView;
     private volatile boolean cacheReadFailed;
     private volatile boolean sending;
     private int remaining;
@@ -81,9 +91,10 @@ public final class ArchiveQueue implements AutoCloseable {
     private boolean closed;
     private CompletableFuture<HttpResponse<byte[]>> inFlight;
 
-    public ArchiveQueue(Path dataDir, String server, URI endpoint, String token) {
-        this.server = server;
-        this.directory = directory(dataDir, server, endpoint);
+    public ArchiveQueue(Path dataDir, List<String> servers, URI endpoint, String token) {
+        this.dataDir = dataDir;
+        this.servers = List.copyOf(servers);
+        this.directory = directory(dataDir, endpoint);
         this.endpoint = endpoint;
         this.token = token;
         worker.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
@@ -106,12 +117,18 @@ public final class ArchiveQueue implements AutoCloseable {
     }
 
     String status() { return status; }
-    String server() { return server; }
-    List<ArchiveItem> cachedItems() { return cachedItems; }
+    List<CachedItem> cachedItems() {
+        var view = cacheView;
+        return view == null ? null : view.items();
+    }
     boolean cacheReadFailed() { return cacheReadFailed; }
     int cached() {
-        var items = cachedItems;
-        return items == null ? 0 : items.size();
+        var view = cacheView;
+        return view == null ? 0 : view.items().size();
+    }
+    int awaitingUpload() {
+        var view = cacheView;
+        return view == null ? 0 : view.awaitingUpload();
     }
     boolean sending() { return sending; }
 
@@ -124,7 +141,7 @@ public final class ArchiveQueue implements AutoCloseable {
             remaining = pending.size();
             sent = 0;
             attempt = 0;
-            if (remaining == 0) { finish("Кэш пуст"); return; }
+            if (remaining == 0) { finish("Нет новых записей"); return; }
             sendNextBatch();
         });
     }
@@ -237,9 +254,8 @@ public final class ArchiveQueue implements AutoCloseable {
             }
             for (var entry : batch) {
                 pending.remove(entry.getKey());
-                confirmed.add(entry.getKey());
+                sentItems.put(entry.getKey(), entry.getValue());
             }
-            while (confirmed.size() > LIMIT) confirmed.remove(confirmed.iterator().next());
             dirty = true;
             sent += batch.size();
             remaining -= batch.size();
@@ -272,17 +288,21 @@ public final class ArchiveQueue implements AutoCloseable {
                 incoming.clear();
             }
             for (ArchiveItem item : items) {
-                String key = digest(JSON.toJson(item));
-                if (confirmed.contains(key) || pending.containsKey(key)) continue;
-                if (pending.size() == LIMIT) {
-                    warn("Archive queue full. New items can be recorded when observed again after a sync.");
-                    continue;
+                String key = fingerprint(item);
+                if (sentItems.containsKey(key) || pending.containsKey(key)) continue;
+                if (confirmed.remove(key)) {
+                    sentItems.put(key, item);
+                } else {
+                    if (pending.size() >= LIMIT) {
+                        warn("Archive queue full. Send pending items to record new observations.");
+                        continue;
+                    }
+                    pending.put(key, item);
                 }
-                pending.put(key, item);
                 dirty = true;
             }
             if (dirty) save();
-            if (cachedItems == null) cachedItems = List.copyOf(pending.values());
+            if (cacheView == null) publishCacheView();
             cacheReadFailed = false;
             return true;
         } catch (IOException | RuntimeException e) {
@@ -299,56 +319,114 @@ public final class ArchiveQueue implements AutoCloseable {
                 StandardOpenOption.WRITE, StandardOpenOption.CREATE);
         if (lock == null) lock = lockChannel.tryLock();
         if (lock == null) throw new IOException("Queue is busy");
-        Snapshot state = readSnapshot(directory);
+        LoadedCache data = readCache(dataDir, servers, endpoint);
+        Snapshot state = data.snapshot();
         confirmed.addAll(state.confirmed);
-        for (ArchiveItem item : state.pending) {
-            if (CatalogModels.contains(item.material(), item.customModelData())) pending.put(digest(JSON.toJson(item)), item);
-            else dirty = true;
-        }
+        migrated.addAll(state.migrated);
+        for (ArchiveItem item : state.sent) sentItems.put(fingerprint(item), item);
+        for (ArchiveItem item : state.pending) pending.put(fingerprint(item), item);
+        dirty = data.imported();
         loaded = true;
     }
 
-    private static Path directory(Path dataDir, String server, URI endpoint) {
-        return dataDir.resolve(digest(server + "\n" + endpoint.toASCIIString()));
+    private static Path directory(Path dataDir, URI endpoint) {
+        return dataDir.resolve("shared-" + digest(endpoint.toASCIIString()));
     }
 
-    // The writer atomically replaces state.json, so readers never need to take its file lock.
-    static List<ArchiveItem> readCachedItems(Path dataDir, String server, URI endpoint) throws IOException {
-        return readSnapshot(directory(dataDir, server, endpoint)).pending.stream()
-                .filter(i -> CatalogModels.contains(i.material(), i.customModelData())).distinct().toList();
+    private static String fingerprint(ArchiveItem item) { return digest(JSON.toJson(item)); }
+
+    static List<CachedItem> readCachedItems(Path dataDir, List<String> servers, URI endpoint) throws IOException {
+        Snapshot state = readCache(dataDir, servers, endpoint).snapshot();
+        return displayItems(state.pending, state.sent);
     }
 
-    private static Snapshot readSnapshot(Path directory) throws IOException {
-        Path file = directory.resolve("state.json");
-        Snapshot state;
-        try {
-            if (Files.size(file) > 16 * 1024 * 1024) throw new IOException("Queue too large");
-            try (BufferedReader input = Files.newBufferedReader(file)) {
-                state = JSON.fromJson(input, Snapshot.class);
+    private static List<CachedItem> displayItems(Collection<ArchiveItem> pending,
+                                                Collection<ArchiveItem> sent) {
+        var items = new ArrayList<CachedItem>(pending.size() + sent.size());
+        pending.forEach(item -> items.add(new CachedItem(item, false)));
+        sent.forEach(item -> items.add(new CachedItem(item, true)));
+        return List.copyOf(items);
+    }
+
+    // Old queues are read in place. The shared file records successful migrations on atomic save.
+    private static LoadedCache readCache(Path dataDir, List<String> servers, URI endpoint) throws IOException {
+        Snapshot state = readState(directory(dataDir, endpoint), Snapshot.class);
+        if (state == null) state = new Snapshot(2, List.of(), List.of(), List.of(), List.of());
+        if (state.version != 2 || invalidItems(state.pending) || invalidItems(state.sent)
+                || invalidHashes(state.confirmed) || invalidHashes(state.migrated)) throw new IOException("Invalid shared cache");
+
+        var imported = new LinkedHashSet<>(state.migrated);
+        var found = new ArrayList<>(state.pending);
+        var hashes = new LinkedHashSet<>(state.confirmed);
+        var oldServers = new LinkedHashSet<>(ArchiveConfig.DEFAULT.servers());
+        oldServers.add("play.rpmserver.com:25565");
+        oldServers.addAll(servers);
+        for (String server : oldServers) {
+            String id = digest(server + "\n" + endpoint.toASCIIString());
+            if (imported.contains(id)) continue;
+            try {
+                LegacySnapshot old = readState(dataDir.resolve(id), LegacySnapshot.class);
+                if (old == null) continue;
+                if (old.version != 1 || invalidItems(old.pending) || invalidHashes(old.confirmed)
+                        || old.pending.size() > LIMIT || old.confirmed.size() > LIMIT)
+                    throw new IOException("Invalid legacy cache");
+                found.addAll(old.pending);
+                hashes.addAll(old.confirmed);
+                imported.add(id);
+            } catch (IOException ex) {
+                LOG.warn("Could not import a previous RPM item cache: {}", id);
             }
+        }
+
+        var sent = new LinkedHashMap<String, ArchiveItem>();
+        for (ArchiveItem item : state.sent) sent.put(fingerprint(item), item);
+        var waiting = new LinkedHashMap<String, ArchiveItem>();
+        for (ArchiveItem item : found) {
+            String key = fingerprint(item);
+            if (sent.containsKey(key) || hashes.contains(key)) sent.putIfAbsent(key, item);
+            else waiting.putIfAbsent(key, item);
+        }
+        hashes.removeAll(sent.keySet());
+        var snapshot = new Snapshot(2, List.copyOf(waiting.values()), List.copyOf(sent.values()),
+                List.copyOf(hashes), List.copyOf(imported));
+        return new LoadedCache(snapshot, imported.size() != state.migrated.size());
+    }
+
+    private static boolean invalidItems(List<ArchiveItem> items) {
+        return items == null || items.stream().anyMatch(i -> i == null || i.name() == null || i.material() == null);
+    }
+
+    private static boolean invalidHashes(List<String> hashes) {
+        return hashes == null || hashes.stream().anyMatch(s -> s == null || s.length() != 64);
+    }
+
+    private static <T> T readState(Path directory, Class<T> type) throws IOException {
+        try (BufferedReader input = Files.newBufferedReader(directory.resolve("state.json"))) {
+            T state = JSON.fromJson(input, type);
+            if (state == null) throw new IOException("Empty cache");
+            return state;
         } catch (java.nio.file.NoSuchFileException missing) {
-            return new Snapshot(1, List.of(), List.of());
+            return null;
+        } catch (RuntimeException invalid) {
+            throw new IOException("Invalid cache", invalid);
         }
-        if (state == null || state.version != 1 || state.confirmed == null || state.pending == null
-                || state.confirmed.size() > LIMIT || state.pending.size() > LIMIT
-                || state.confirmed.stream().anyMatch(s -> s == null || s.length() != 64)
-                || state.pending.stream().anyMatch(i -> i == null || i.name() == null || i.material() == null)) {
-            throw new IOException("Invalid queue");
-        }
-        return state;
     }
 
     private void save() throws IOException {
         Path temporary = directory.resolve("state.tmp");
-        var items = List.copyOf(pending.values());
         try (BufferedWriter output = Files.newBufferedWriter(temporary)) {
-            JSON.toJson(new Snapshot(1, items, List.copyOf(confirmed)), output);
+            JSON.toJson(new Snapshot(2, List.copyOf(pending.values()), List.copyOf(sentItems.values()),
+                    List.copyOf(confirmed), List.copyOf(migrated)), output);
         }
         try (FileChannel file = FileChannel.open(temporary, StandardOpenOption.WRITE)) { file.force(true); }
         Files.move(temporary, directory.resolve("state.json"), StandardCopyOption.REPLACE_EXISTING,
                 StandardCopyOption.ATOMIC_MOVE);
-        cachedItems = items;
+        publishCacheView();
         dirty = false;
+    }
+
+    private void publishCacheView() {
+        cacheView = new CacheView(displayItems(pending.values(), sentItems.values()), pending.size());
     }
 
     private void warn(String message) {
