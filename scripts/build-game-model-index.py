@@ -5,7 +5,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 root = Path(__file__).resolve().parents[1]
-html = (root / "index.html").read_text()
+html = (root / "renderer.js").read_text()
 def numbers(pattern):
     return set(map(int, re.search(pattern, html)[1].split(",")))
 
@@ -23,7 +23,7 @@ def add(mat, cmd, model):
     if isinstance(cmd, int) and model:
         models[(mat.removeprefix("minecraft:").lower(), cmd)] = model.removeprefix("minecraft:")
 
-with ZipFile(root / "data/resourcepack.zip") as pack:
+def scan(pack):
     for path in pack.namelist():
         if re.fullmatch(r"assets/minecraft/models/item/[^/]+\.json", path):
             for override in json.loads(pack.read(path)).get("overrides", []):
@@ -34,6 +34,13 @@ with ZipFile(root / "data/resourcepack.zip") as pack:
                 if override.get("type") == "ITEM":
                     for mat in override.get("items", []):
                         add(mat, override.get("customModelData"), override.get("models", {}).get("parent"))
+
+for filename in ("resourcepack.zip", "resourcepack-extra.zip"):
+    path = root / "data" / filename
+    if filename == "resourcepack-extra.zip" and not path.exists():
+        continue
+    with ZipFile(path) as pack:
+        scan(pack)
 
 by_material = {}
 for (mat, cmd), model in sorted(models.items()):
