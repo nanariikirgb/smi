@@ -6,7 +6,7 @@ module.exports=async function(req,res){
  const fail=(s,error)=>res.status(s).json({error});
  const action=String(req.query?.action||'');
  try{
-  if(!m.configured()||!(process.env.ADMIN_PASSWORD||'').length||!process.env.GITHUB_CONTENTS_TOKEN)return fail(503,'Админ-панель ещё не настроена');
+  if(!m.configured()||!(process.env.ADMIN_PASSWORD||'').length)return fail(503,'Админ-панель ещё не настроена');
   if(req.method==='POST'&&req.headers.origin!==(process.env.ADMIN_ORIGIN||'https://smi-pearl.vercel.app'))return fail(403,'Недопустимый источник');
   if(req.method==='POST'&&!String(req.headers['content-type']||'').startsWith('application/json'))return fail(415,'Требуется JSON');
   let data=req.body||{};if(typeof data==='string'){try{data=JSON.parse(data)}catch{return fail(400,'Некорректный JSON')}}

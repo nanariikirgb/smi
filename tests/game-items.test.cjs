@@ -12,6 +12,7 @@ const { promisify } = require('node:util');
 const exec = promisify(execFile);
 const ingest = require('../api/game-items');
 const admin = require('../api/admin');
+const publicCatalog = require('../api/catalog');
 const origin = 'https://smi-pearl.vercel.app';
 const redisUrl = 'https://redis.invalid';
 const modToken = 'local-test-only-01234567890123456789';
@@ -76,6 +77,8 @@ test('game observations and moderation share the existing catalogue and Redis', 
   });
   let community = { version: 1, items: { 'paper:99': { name: 'Известная модель' } }, history: {} };
   let revision = 1, loseCommitResponse = false, redisOffline = false;
+  let githubReads=0;
+  const live=async()=>JSON.parse(await redis(['GET','smi:moderation:v1:catalog:v2:document']));
   const calls = [];
   const reply = (body, status = 200) => Response.json(body, { status });
   t.mock.method(globalThis, 'fetch', async (url, options) => {
@@ -96,14 +99,9 @@ test('game observations and moderation share the existing catalogue and Redis', 
     assert.equal(target.pathname, '/repos/nanariikirgb/smi/contents/data/community-items.json');
     assert.equal(options.headers.Authorization, 'Bearer test-github');
     if (options.method === 'GET') {
-      return reply({ sha: String(revision), content: Buffer.from(JSON.stringify(community)).toString('base64') });
+      githubReads++; return reply({ sha: String(revision), content: Buffer.from(JSON.stringify(community)).toString('base64') });
     }
-    assert.equal(options.method, 'PUT');
-    const data = JSON.parse(options.body);
-    if (data.sha !== String(revision)) return reply({}, 409);
-    community = JSON.parse(Buffer.from(data.content, 'base64'));
-    revision++;
-    return reply({});
+    assert.fail('GitHub must never receive catalog writes after migration');
   });
   function moderate(action, { method = 'GET', body, cookie = '', query = {} } = {}) {
     return invoke(admin, { method, query: { action, ...query }, headers: { cookie, origin, 'content-type': 'application/json' }, body });
@@ -160,17 +158,17 @@ test('game observations and moderation share the existing catalogue and Redis', 
       id:first.id, name:first.name, price:first.suggestedPrice, rarity:first.suggestedRarity
     }});
     assert.equal(approved.statusCode, 200, JSON.stringify(approved.body));
-    assert.equal(revision, 2);
-    assert.equal(community.items['paper:1'].name, item(1).name);
-    assert.equal(community.items['paper:2'], undefined);
-    assert.equal(community.items['paper:99'].name, 'Известная модель');
+    assert.equal(revision, 1);
+    assert.equal((await live()).items['paper:1'].name, item(1).name);
+    assert.equal((await live()).items['paper:2'], undefined);
+    assert.equal((await live()).items['paper:99'].name, 'Известная модель');
     assert.equal((await list()).total, 1);
     assert.equal((await list('history')).total, 1);
     const second = (await list()).rows[0];
     assert.equal((await moderate('game-reject', {method:'POST', cookie, body:{id:second.id,reason:'Проверка'}})).statusCode,200);
     await upload([item(1, {name:'Другое название'}),item(2)]);
     assert.equal((await list()).total,0);
-    assert.equal(revision,2);
+    assert.equal(revision,1);
   });
 
   await t.test('lost acknowledgement keeps a queued batch idempotent', async () => {
@@ -181,7 +179,7 @@ test('game observations and moderation share the existing catalogue and Redis', 
     assert.equal((await upload([item(4)])).statusCode,503);
     assert.equal(loseCommitResponse,false);
     assert.equal((await upload([item(4)])).body.processed,1);
-    assert.equal(revision,2);
+    assert.equal(revision,1);
     assert.equal((await list()).total,1);
     assert.equal((await list('history')).total,2);
   });
@@ -196,8 +194,14 @@ test('game observations and moderation share the existing catalogue and Redis', 
       id:row.id, name:row.name, price:row.suggestedPrice, rarity:row.suggestedRarity
     }});
     assert.equal(res.statusCode, 200);
-    assert.equal(community.items['paper:1'].collection, 'Old Style');
-    assert.equal(community.items['paper:1'].price, 125000);
+    const updated=(await live()).items['paper:1'];
+    assert.equal(updated.collection, 'Old Style');
+    assert.ok(updated.addedAt);
+    const firstAdded=updated.addedAt;
+    const edit=await moderate('edit-catalog',{method:'POST',cookie,body:{changes:[{key:'paper:1',expected:updated.updatedAt,fields:{description:'Проверка'}}]}});
+    assert.equal(edit.statusCode,200);
+    assert.equal((await live()).items['paper:1'].addedAt,firstAdded);
+    assert.equal((await live()).items['paper:1'].price, 125000);
   });
 
   await t.test('new rarity tags are accepted, missing rarity can be filled without overwriting a name or existing rarity', async () => {
@@ -211,9 +215,17 @@ test('game observations and moderation share the existing catalogue and Redis', 
     assert.ok(row);
     const res=await moderate('game-approve',{method:'POST',cookie,body:{id:row.id,name:row.name,price:null,rarity:'Ultra'}});
     assert.equal(res.statusCode,200);
-    assert.equal(community.items['paper:99'].name,'Известная модель');
-    assert.equal(community.items['paper:99'].rarity,'Ultra');
+    assert.equal((await live()).items['paper:99'].name,'Известная модель');
+    assert.equal((await live()).items['paper:99'].rarity,'Ultra');
     assert.equal((await upload([item(99,{name:'',price:null,rarity:'Collab'})])).body.queued,0);
+    const published=await invoke(publicCatalog,{method:'GET',headers:{}});
+    assert.equal(published.statusCode,200);
+    assert.equal(published.headers['access-control-allow-origin'],'*');
+    assert.equal(published.body.items['paper:99'].name,'Известная модель');
+    assert.equal(published.body.items['paper:99'].sourceId,undefined);
+    assert.equal(published.body.history,undefined);
+    assert.equal(githubReads,1);
+    assert.equal(revision,1);
   });
 
 });

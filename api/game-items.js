@@ -15,8 +15,8 @@ module.exports = async function(req, res) {
     return fail(405, 'Требуется POST');
   }
   const secret = process.env.RPM_ARCHIVE_TOKEN || '';
-  const ready={modToken:/^[!-~]{32,256}$/.test(secret),redis:moderation.configured(),github:!!process.env.GITHUB_CONTENTS_TOKEN};
-  if (!ready.modToken || !ready.redis || !ready.github) {
+  const ready={modToken:/^[!-~]{32,256}$/.test(secret),redis:moderation.configured()};
+  if (!ready.modToken || !ready.redis) {
     console.warn('[game-items] configuration missing or invalid',ready);
     return fail(503, 'Синхронизация ещё не настроена');
   }
