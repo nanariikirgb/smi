@@ -79,3 +79,12 @@
 .v2-nav-empty{font-size:12px;padding:6px}
 .v2 .v2-hero{padding-top:20px;padding-bottom:20px}
 @media(max-width:720px){.v2 #v2Categories{max-height:280px;overflow:auto}.v2 .v2-category{width:100%}}
+
+/* Hide the sidebar scrollbar without disabling wheel, touch or keyboard scrolling. */
+.v2 .v2-sidebar,.v2 #v2Categories{scrollbar-width:none;-ms-overflow-style:none}
+.v2 .v2-sidebar::-webkit-scrollbar,.v2 #v2Categories::-webkit-scrollbar{display:none;width:0;height:0}
+.v2 .v2-sidebar{overflow-y:auto;overflow-x:hidden}
+.v2 .v2-sidebar .v2-category[aria-pressed=true],.v2 .v2-sidebar .v2-nav-child[aria-pressed=true]{background:color-mix(in srgb,var(--v2-accent) 20%,var(--v2-panel));box-shadow:inset 2px 0 0 var(--v2-accent);font-weight:650}
+.v2 .v2-sidebar .v2-nav-leaf[aria-pressed=true]{background:color-mix(in srgb,var(--v2-accent) 29%,var(--v2-panel));box-shadow:inset 3px 0 0 var(--v2-accent)}
+.v2 .v2-sidebar .v2-category[aria-pressed=true] .v2-nav-name,.v2 .v2-sidebar .v2-nav-child[aria-pressed=true] .v2-nav-name{color:var(--v2-text)}
+.v2 .v2-sidebar .v2-category:focus-visible,.v2 .v2-sidebar .v2-nav-child:focus-visible{outline:1px solid var(--v2-accent);outline-offset:-1px}
