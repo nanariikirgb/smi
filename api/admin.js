@@ -1,13 +1,13 @@
 const m=require('../lib/moderation');
 const discord=require('../lib/discord');
-const analytics=require('../lib/analytics');
+const gameItems=require('../lib/game-items');
 module.exports=async function(req,res){
  res.setHeader('Cache-Control','no-store, private');res.setHeader('X-Content-Type-Options','nosniff');
  const fail=(s,error)=>res.status(s).json({error});
  const action=String(req.query?.action||'');
  try{
-  if(!m.configured()||!(process.env.ADMIN_PASSWORD||'').length||!process.env.GITHUB_CONTENTS_TOKEN)return fail(503,'Админ-панель ещё не настроена');
-  if(req.method==='POST'&&req.headers.origin!=='https://smi-pearl.vercel.app')return fail(403,'Недопустимый источник');
+  if(!m.configured()||!(process.env.ADMIN_PASSWORD||'').length)return fail(503,'Админ-панель ещё не настроена');
+  if(req.method==='POST'&&req.headers.origin!==(process.env.ADMIN_ORIGIN||'https://smi-pearl.vercel.app'))return fail(403,'Недопустимый источник');
   if(req.method==='POST'&&!String(req.headers['content-type']||'').startsWith('application/json'))return fail(415,'Требуется JSON');
   let data=req.body||{};if(typeof data==='string'){try{data=JSON.parse(data)}catch{return fail(400,'Некорректный JSON')}}
   if(action==='login'&&req.method==='POST'){
@@ -17,14 +17,41 @@ module.exports=async function(req,res){
   }
   if(!await m.authenticated(req))return fail(401,'Войдите в админ-панель');
   if(req.method==='POST'&&action==='logout'){await m.logout(req,res);return res.json({ok:true})}
-  if(req.method==='GET'&&action==='analytics')return res.json(await analytics.report(req.query.days));
+  if(req.method==='GET'&&action==='game-list'){
+   const offset=Math.max(0,Math.floor(Number(req.query.offset)||0));
+   if(!Number.isSafeInteger(offset))return fail(400,'Некорректная страница');
+   return res.json(await gameItems.list(offset,req.query.mode));
+  }
+  if(req.method==='POST'&&action==='game-delete-all'){
+   if(!await m.limit('game-delete-all',3,60))return fail(429,'Повторите через минуту');
+   const result=await gameItems.deleteAll();
+   let notification={ok:true};
+   if(result.deleted)try{notification=await discord.send(discord.gameDeleteLog(result),{log:true})}catch{notification={ok:false};console.warn('Bulk delete log delivery failed')}
+   return res.json({ok:true,...result,logNotified:notification.ok});
+  }
+  if(req.method==='POST'&&action==='game-approve-all'){
+   if(!await m.limit('game-approve-all',3,60))return fail(429,'Повторите через минуту');
+   const result=await gameItems.approveAll();
+   let notification={ok:true};
+   if(result.approved)try{notification=await discord.send(discord.gameBulkLog(result),{log:true})}catch{notification={ok:false};console.warn('Bulk game log delivery failed')}
+   return res.json({ok:true,...result,logNotified:notification.ok});
+  }
+  if(req.method==='POST'&&(action==='game-approve'||action==='game-reject')){
+   const row=await gameItems.decide(action,data);
+   let notification={ok:false};
+   try{
+    const files=await discord.editPreviews({updated:{[row.key]:true}},{[row.key]:row.approvedName||row.name});
+    notification=await discord.send(discord.gameDecisionLog(row,files),{log:true,files});
+   }catch{console.warn('Game item log delivery failed')}
+   return res.json({ok:true,row,logNotified:notification.ok});
+  }
   if(req.method==='GET'&&action==='session')return res.json({ok:true});
   if(req.method==='GET'&&action==='catalog'){const db=await m.community();return res.json({items:db.items})}
   if(req.method==='GET'&&action==='item-history'){const key=req.query.key;if(!m.keyOk(key))return fail(400,'Неверная модель');const db=await m.community();return res.json({history:db.history[key]||[],current:db.items[key]||null})}
   if(req.method==='POST'&&action==='edit-catalog'){
    if(Number(req.headers['content-length']||0)>100000)return fail(413,'Слишком большой запрос');
    if(!await m.limit('catalog-edit:'+m.ip(req),30,60))return fail(429,'Слишком много изменений');
-   const result=await m.editCatalog(data);const names=Object.create(null);for(const key of Object.keys(result.updated||{})){const value=data.names?.[key];if(typeof value==='string')names[key]=m.clean(value).slice(0,100)}let notification={ok:false};try{const files=await discord.editPreviews(result,names);notification=await discord.send(discord.editLog(result,files,names),{log:true,files})}catch{console.warn('Catalog edit log delivery failed')}return res.json({ok:true,...result,logNotified:notification.ok});
+   const result=await m.editCatalog(data);const names=Object.create(null);for(const key of Object.keys(result.updated||{})){const value=data.names?.[key];if(typeof value==='string')names[key]=m.clean(value).slice(0,100)}let notification={ok:false};try{const files=await discord.editPreviews(result,names);notification=await discord.send(discord.editLog(result,files,names),{log:true,files})}catch{console.warn('Catalog edit log delivery failed')}return res.json({ok:true,updated:result.updated,logNotified:notification.ok});
   }
   if(req.method==='GET'&&action==='submission'){const id=req.query.id;if(!m.idOk(id))return fail(400,'Неверный ID');const row=await m.row(id);return row?res.json({row}):fail(404,'Заявка не найдена')}
   if(req.method==='GET'&&action==='list'){const offset=Math.min(100000,Math.max(0,Math.floor(Number(req.query.offset)||0)));return res.json(await m.list(offset,req.query.mode==='history'?'history':'pending'))}

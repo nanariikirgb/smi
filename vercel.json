@@ -1,0 +1,11 @@
+{
+  "ignoreCommand": "bash scripts/vercel-ignore.sh",
+  "functions": {
+    "api/game-items.js": {
+      "includeFiles": "data/resourcepack-extra.zip"
+    },
+    "api/admin.js": {
+      "includeFiles": "data/resourcepack-extra.zip"
+    }
+  }
+}

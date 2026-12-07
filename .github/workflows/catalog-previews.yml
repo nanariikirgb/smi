@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['index.html', 'data/**', 'scripts/build-previews.mjs', '.github/workflows/catalog-previews.yml']
+    paths: ['index.html', 'js/**', 'css/**', 'v2/**', 'tests/catalog-v2.test.cjs', 'tests/catalog-architecture.test.cjs', 'data/**', '!data/community-items.json', 'scripts/build-previews.mjs', 'scripts/export-pack-assets.py', '.github/workflows/catalog-previews.yml']
 permissions:
   contents: read
   pages: write
@@ -20,20 +20,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: node --test tests/catalog-architecture.test.cjs tests/catalog-v2.test.cjs
       - uses: actions/cache@v4
         id: previews
         with:
           path: .generated-previews
-          key: previews-v1-${{ hashFiles('data/resourcepack.zip', 'data/vehicle-assemblies.json', 'index.html', 'scripts/build-previews.mjs') }}
-      - run: npm install --no-save --no-package-lock playwright@1.55.0 jszip@3.10.1
-      - run: npx playwright install --with-deps chromium
+          key: previews-v2-${{ hashFiles('data/resourcepack.zip', 'data/resourcepack-extra.zip', 'data/vehicle-assemblies.json', 'js/renderer.js', 'js/core.js', 'js/cache.js', 'js/catalog.js', 'scripts/build-previews.mjs') }}
+      - if: steps.previews.outputs.cache-hit != 'true'
+        run: npm install --no-save --no-package-lock playwright@1.55.0 jszip@3.10.1
+      - if: steps.previews.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
       - run: node scripts/build-previews.mjs
-      - uses: actions/upload-artifact@v4
-        with:
-          name: public-catalog
-          path: _site/
-          include-hidden-files: true
-          retention-days: 7
+      - run: python3 scripts/export-pack-assets.py
       - if: vars.PAGES_PREBUILT_ENABLED == 'true'
         uses: actions/configure-pages@v5
       - if: vars.PAGES_PREBUILT_ENABLED == 'true'
