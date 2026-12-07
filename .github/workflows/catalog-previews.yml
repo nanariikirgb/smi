@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['index.html', 'js/**', 'css/**', 'tests/catalog-architecture.test.cjs', 'data/**', '!data/community-items.json', 'scripts/build-previews.mjs', '.github/workflows/catalog-previews.yml']
+    paths: ['index.html', 'js/**', 'css/**', 'v2/**', 'tests/catalog-v2.test.cjs', 'tests/catalog-architecture.test.cjs', 'data/**', '!data/community-items.json', 'scripts/build-previews.mjs', '.github/workflows/catalog-previews.yml']
 permissions:
   contents: read
   pages: write
@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/catalog-architecture.test.cjs
+      - run: node --test tests/catalog-architecture.test.cjs tests/catalog-v2.test.cjs
       - uses: actions/cache@v4
         id: previews
         with:

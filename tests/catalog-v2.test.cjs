@@ -1,0 +1,28 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
+test('v2 is independent and uses the same shared catalog assets',()=>{
+ const html=read('v2/index.html'),original=read('index.html');
+ assert.match(html,/<base href="\.\.\/">/);
+ assert.doesNotMatch(original,/v2\/ui\.js/);
+ const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(ids).size,ids.length);
+ const scripts=[...html.matchAll(/<script src="((?:js|v2)\/[^"]+)"><\/script>/g)].map(m=>m[1]);
+ assert.equal(scripts.at(-1),'js/main.js');assert.ok(scripts.includes('v2/catalog.js'));assert.ok(scripts.includes('v2/ui.js'));
+ for(const script of scripts)new vm.Script(read(script),{filename:script});
+ for(const id of ['v2Categories','v2History','v2Table','v2Rarity','v2Fill','v2Settings','v2Spin','v2Download','bulkHide','bulkShow'])assert.ok(ids.includes(id),id);
+ const rarity=html.match(/<select id="suggestRarity">([\s\S]*?)<\/select>/)[1];
+ for(const name of ['Basic','Common','Uncommon','Rare','Epic','Legendary','Elite','Ultimate','Ultra','Secret','Limited','Event','Season','RPMPass','Collab','Collection'])assert.ok(rarity.includes('value="'+name+'"'),name);
+ assert.match(read('scripts/build-previews.mjs'),/join\(out,'v2'\)/);
+ const elements=new Map(ids.map(id=>[id,{addEventListener(){},setAttribute(){},classList:{toggle(){},add(){},remove(){}}}]));
+ const location={origin:'https://smi-pearl.vercel.app',hostname:'smi-pearl.vercel.app',search:'?adminPreview=1'};
+ const document={body:{dataset:{}},documentElement:{style:{setProperty(){}}},getElementById:id=>{assert.ok(elements.has(id),'Missing DOM element: '+id);return elements.get(id)},addEventListener(){}};
+ const context=vm.createContext({document,location,URLSearchParams,URL,console,window:{parent:{location}},localStorage:{getItem(){return null},setItem(){}},fetch(){throw Error('Unexpected network')}});
+ for(const script of scripts)new vm.Script(read(script),{filename:script}).runInContext(context);
+ assert.equal(typeof context.window.archiveAdminPreview,'function');
+ assert.equal(vm.runInContext("v2Near('рюкзак','рюкзк')",context),true);
+ assert.equal(vm.runInContext("v2Near('куртка','телефон')",context),false);
+ for(const id of ['v2History','v2Table','v2Settings','v2SelectResults','v2List','v2Grid','v2SaveTable'])assert.equal(typeof elements.get(id).onclick,'function',id);
+});

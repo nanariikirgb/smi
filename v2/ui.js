@@ -1,0 +1,58 @@
+// V2-only UI; shared renderer, cache and authenticated APIs remain unchanged.
+let v2HistoryOnly=false,v2Results=[],v2Shift=false,v2Anchor=null,v2SpinTimer=null,v2TableBusy=false;
+const v2Read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem('rpm-v2:'+key))??fallback}catch{return fallback}};
+const v2Write=(key,value)=>{try{localStorage.setItem('rpm-v2:'+key,JSON.stringify(value))}catch{}};
+let v2HistoryKeys=v2Read('history',[]);if(!Array.isArray(v2HistoryKeys))v2HistoryKeys=[];
+const v2Defaults={theme:'dark',accent:'#b7a7ff',density:'normal',view:'grid'};
+let v2Prefs={...v2Defaults,...v2Read('preferences',{})};
+function v2ApplyPrefs(){
+ if(!['dark','black','light'].includes(v2Prefs.theme))v2Prefs.theme='dark';
+ if(!['small','normal','large'].includes(v2Prefs.density))v2Prefs.density='normal';
+ if(!/^#[0-9a-f]{6}$/i.test(v2Prefs.accent))v2Prefs.accent=v2Defaults.accent;
+ document.body.dataset.theme=v2Prefs.theme;document.body.dataset.density=v2Prefs.density;
+ document.body.dataset.view=v2Prefs.view==='list'?'list':'grid';
+ document.documentElement.style.setProperty('--v2-accent',v2Prefs.accent);
+ $('v2Theme').value=v2Prefs.theme;$('v2Accent').value=v2Prefs.accent;$('v2Density').value=v2Prefs.density;
+ $('v2Grid').setAttribute('aria-pressed',String(v2Prefs.view!=='list'));$('v2List').setAttribute('aria-pressed',String(v2Prefs.view==='list'));
+ v2Write('preferences',v2Prefs);
+}
+function v2RarityOf(x){return x.lore.find(l=>/^\s*\[[^\]]+\]\s*$/.test(l))?.trim().slice(1,-1)||''}
+function v2ExtraFilter(x){
+ const r=$('v2Rarity').value,f=$('v2Fill').value;
+ return (!r||(r==='__none'?!v2RarityOf(x):v2RarityOf(x)===r))&&(!f||(f==='price'?!x.lore.some(l=>/^(стандартная )?цена\s*:/i.test(l)):!(x.collections||[]).length));
+}
+function v2Norm(s){return String(s||'').toLowerCase().replace(/ё/g,'е').trim()}
+function v2Near(a,b){if(a.length<4||Math.abs(a.length-b.length)>1)return false;if(a===b)return true;let i=0,j=0,err=0;while(i<a.length&&j<b.length){if(a[i]===b[j]){i++;j++;continue}if(++err>1)return false;if(a.length>=b.length)i++;if(b.length>=a.length)j++}return err+(a.length-i)+(b.length-j)<=1}
+function v2Matches(x,q){if(!q)return true;const hay=v2Norm([x.name,x.key,x.model,...x.ids,...x.aliases,...(x.collections||[]),x.sub].join(' '));return v2Norm(q).split(/\s+/).every(w=>hay.includes(w)||hay.split(/[^\p{L}\p{N}]+/u).some(word=>v2Near(w,word)))}
+function v2Remember(x){if(x.hidden||x.autoHidden)return;v2HistoryKeys=[x.key,...v2HistoryKeys.filter(k=>k!==x.key)].slice(0,100);v2Write('history',v2HistoryKeys)}
+function v2ResetFilters(){for(const id of ['q','cat','kind','sub','named','v2Rarity','v2Fill'])$(id).value='';updateSub();page=0}
+function v2LeaveViews(){recentOnly=false;v2HistoryOnly=false;$('recentButton').setAttribute('aria-pressed','false');$('recentButton').textContent='Недавно добавленные';$('v2History').setAttribute('aria-pressed','false')}
+function v2RefreshNav(){
+ const counts=new Map();for(const x of items)if(visibleItem(x))counts.set(x.cat,(counts.get(x.cat)||0)+1);
+ const nav=$('v2Categories');nav.replaceChildren();const add=(key,label,n)=>{const b=el('button','v2-category');b.type='button';b.setAttribute('aria-pressed',String($('cat').value===key&&!v2HistoryOnly&&!recentOnly));b.append(el('span','',label),el('small','',String(n)));b.onclick=()=>{v2LeaveViews();$('cat').value=key;updateSub();page=0;render()};nav.append(b)};
+ add('','Все предметы',[...counts.values()].reduce((a,b)=>a+b,0));for(const [key,n] of [...counts].sort((a,b)=>a[0].localeCompare(b[0],'ru')))add(key,key,n);
+ $('v2History').setAttribute('aria-pressed',String(v2HistoryOnly));const chips=$('v2Chips');chips.replaceChildren();
+ for(const id of ['q','cat','kind','sub','named','v2Rarity','v2Fill']){const field=$(id);if(!field.value)continue;const label=field.tagName==='SELECT'?field.selectedOptions[0]?.textContent:field.value;const b=el('button','v2-chip',label+' ×');b.type='button';b.onclick=()=>{field.value='';if(id==='cat'||id==='kind')updateSub(id==='kind');page=0;render()};chips.append(b)}
+}
+function v2RangeSelect(x,checked){const prev=v2Anchor;v2Anchor=x.key;const shift=v2Shift;v2Shift=false;if(!shift||!prev)return false;const a=v2Results.findIndex(y=>y.key===prev),b=v2Results.findIndex(y=>y.key===x.key);if(a<0||b<0)return false;for(const y of v2Results.slice(Math.min(a,b),Math.max(a,b)+1)){if(checked){if(selectedKeys.size>=50)break;selectedKeys.add(y.key)}else selectedKeys.delete(y.key)}return true}
+function v2SelectFound(){if(!editorMode||editBusy)return;for(const x of v2Results){if(selectedKeys.size>=50)break;selectedKeys.add(x.key)}refreshSelection();render();editorMsg('editorStatus','Выбрано '+selectedKeys.size+' из '+v2Results.length+' найденных (лимит 50).')}
+async function v2OpenTable(){if(!editorMode||editBusy||v2TableBusy)return;const rows=selectedItems().length?selectedItems():currentPageItems;if(!rows.length)return;if(rows.length>50){editorMsg('editorStatus','Выберите не более 50 предметов.',true);return}const body=$('v2TableRows');body.replaceChildren();$('v2TableStatus').textContent='';for(const x of rows){const fields=effectiveFields(x),tr=el('tr');tr.dataset.key=x.key;tr.dataset.expected=communityItems[x.key]?.updatedAt||'';const key=el('td','',x.key);tr.append(key);for(const k of ['name','price','rarity']){const td=el('td'),input=document.createElement(k==='rarity'?'select':'input');input.dataset.field=k;if(k==='rarity'){const values=[...$('suggestRarity').options].map(o=>o.value);if(fields.rarity&&!values.includes(fields.rarity))values.push(fields.rarity);for(const value of values)input.add(new Option(value||'—',value));input.value=fields.rarity}else if(k==='price')priceInput(input,fields.price);else{input.value=fields.name;input.maxLength=100}input.dataset.original=input.value;td.append(input);tr.append(td)}body.append(tr)}$('v2TableDialog').showModal()}
+async function v2SaveTable(){if(v2TableBusy||editBusy||!editorMode)return;const changes=[],names={};try{for(const tr of $('v2TableRows').rows){const fields={};for(const input of tr.querySelectorAll('[data-field]')){const k=input.dataset.field;if(k==='price'){const n=parsePrice(input.value);if(n!==parsePrice(input.dataset.original))fields.price=n}else if(input.value.trim()!==input.dataset.original)fields[k]=input.value.trim()}if(Object.keys(fields).length){changes.push({key:tr.dataset.key,expected:tr.dataset.expected||null,fields});names[tr.dataset.key]=items.find(x=>x.key===tr.dataset.key)?.name||''}}if(!changes.length){$('v2TableStatus').textContent='Нет изменений';return}}catch(e){$('v2TableStatus').textContent=e.message;return}v2TableBusy=editBusy=true;refreshSelection();$('v2SaveTable').disabled=$('v2CloseTable').disabled=true;$('v2TableStatus').textContent='Сохранение…';try{const d=await editorApi('edit-catalog',{changes,names});applyCatalogUpdate(d.updated);$('v2TableDialog').close();editorMsg('editorStatus','Сохранено: '+changes.length+(d.logNotified===false?' · Лог не отправлен.':''))}catch(e){$('v2TableStatus').textContent=e.message;if(e.status===401){$('v2TableDialog').close();disableEditor();showEditorLogin()}else if(e.status===409){$('v2TableStatus').textContent=e.message+' — закройте таблицу и откройте заново.';try{await syncEditor()}catch{}}}finally{v2TableBusy=editBusy=false;$('v2SaveTable').disabled=$('v2CloseTable').disabled=false;refreshSelection();render()}}
+const v2OldEnter=enterEditor;enterEditor=async function(){if(location.origin!==EDIT_ORIGIN){const url=new URL('/v2/index.html',EDIT_ORIGIN);url.searchParams.set('edit','1');if(active&&$('detail').open)url.searchParams.set('item',active.key);if($('q').value)url.searchParams.set('q',$('q').value);location.href=url.href;return}return v2OldEnter()};
+$('editorStart').onclick=enterEditor;
+$('v2Settings').onclick=()=>$('v2SettingsDialog').showModal();$('v2CloseSettings').onclick=()=>$('v2SettingsDialog').close();
+for(const [id,key] of [['v2Theme','theme'],['v2Accent','accent'],['v2Density','density']])$(id).onchange=()=>{v2Prefs[key]=$(id).value;v2ApplyPrefs()};
+$('v2ResetSettings').onclick=()=>{v2Prefs={...v2Defaults};v2ApplyPrefs()};
+$('v2Grid').onclick=()=>{v2Prefs.view='grid';v2ApplyPrefs()};$('v2List').onclick=()=>{v2Prefs.view='list';v2ApplyPrefs()};
+$('v2Reset').onclick=()=>{v2LeaveViews();v2ResetFilters();render()};
+for(const id of ['v2Rarity','v2Fill'])$(id).onchange=()=>{page=0;render()};
+$('v2History').onclick=()=>{const next=!v2HistoryOnly;v2LeaveViews();v2HistoryOnly=next;v2ResetFilters();render()};
+$('v2Random').onclick=()=>{const pool=v2Results.filter(x=>!x.hidden&&!x.autoHidden);if(pool.length)detail(pool[Math.floor(Math.random()*pool.length)])};
+$('v2Top').onclick=()=>window.scrollTo({top:0,behavior:'smooth'});
+$('v2CopyName').onclick=async()=>{if(!active?.named)return;try{await navigator.clipboard.writeText(active.name);$('v2CopyName').textContent='Скопировано';setTimeout(()=>$('v2CopyName').textContent='Копировать название',1000)}catch{$('v2CopyName').textContent='Не удалось скопировать'}};
+$('v2Spin').onclick=()=>{if(v2SpinTimer){clearInterval(v2SpinTimer);v2SpinTimer=null}else v2SpinTimer=setInterval(()=>{if($('model3dDialog').open){viewYaw+=.04;redraw3d()}},60);$('v2Spin').setAttribute('aria-pressed',String(!!v2SpinTimer))};
+$('model3dDialog').addEventListener('close',()=>{clearInterval(v2SpinTimer);v2SpinTimer=null;$('v2Spin').setAttribute('aria-pressed','false')});
+$('v2Download').onclick=()=>{if(!viewModel||!viewParts)return;const a=document.createElement('a');a.download=viewModel.key.replace(':','_')+'.png';a.href=$('model3dCanvas').toDataURL('image/png');a.click()};
+$('v2SelectResults').onclick=v2SelectFound;$('v2Table').onclick=v2OpenTable;$('v2SaveTable').onclick=v2SaveTable;$('v2CloseTable').onclick=()=>{if(!v2TableBusy)$('v2TableDialog').close()};$('v2TableDialog').addEventListener('cancel',e=>{if(v2TableBusy)e.preventDefault()});
+document.addEventListener('keydown',e=>{if(!editorMode||editBusy||document.querySelector('dialog[open]')||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)||e.target?.isContentEditable)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){e.preventDefault();v2SelectFound()}});
+v2ApplyPrefs();
