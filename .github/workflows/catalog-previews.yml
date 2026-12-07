@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['index.html', 'renderer.js', 'data/**', 'scripts/build-previews.mjs', '.github/workflows/catalog-previews.yml']
+    paths: ['index.html', 'renderer.js', 'data/**', '!data/community-items.json', 'scripts/build-previews.mjs', '.github/workflows/catalog-previews.yml']
 permissions:
   contents: read
   pages: write

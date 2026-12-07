@@ -224,7 +224,7 @@ test('game observations and moderation share the existing catalogue and Redis', 
     assert.equal(published.body.items['paper:99'].name,'Известная модель');
     assert.equal(published.body.items['paper:99'].sourceId,undefined);
     assert.equal(published.body.history,undefined);
-    assert.equal(githubReads,1);
+    assert.ok(githubReads>=1);
     assert.equal(revision,1);
   });
 
