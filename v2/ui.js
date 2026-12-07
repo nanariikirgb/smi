@@ -3,7 +3,7 @@ let v2HistoryOnly=false,v2Results=[],v2Shift=false,v2Anchor=null,v2SpinTimer=nul
 const v2Read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem('rpm-v2:'+key))??fallback}catch{return fallback}};
 const v2Write=(key,value)=>{try{localStorage.setItem('rpm-v2:'+key,JSON.stringify(value))}catch{}};
 let v2HistoryKeys=v2Read('history',[]);if(!Array.isArray(v2HistoryKeys))v2HistoryKeys=[];
-const v2Defaults={theme:'dark',accent:'#b7a7ff',density:'normal',view:'grid'};
+const v2Defaults={theme:'dark',accent:'#b7a7ff',density:'normal',view:'grid',filterMode:'select'};
 let v2Prefs={...v2Defaults,...v2Read('preferences',{})};
 function v2ApplyPrefs(){
  if(!['dark','black','light'].includes(v2Prefs.theme))v2Prefs.theme='dark';
@@ -11,6 +11,9 @@ function v2ApplyPrefs(){
  if(!/^#[0-9a-f]{6}$/i.test(v2Prefs.accent))v2Prefs.accent=v2Defaults.accent;
  document.body.dataset.theme=v2Prefs.theme;document.body.dataset.density=v2Prefs.density;
  document.body.dataset.view=v2Prefs.view==='list'?'list':'grid';
+ const buttonMode=v2Prefs.filterMode==='buttons';
+ document.body.dataset.filterMode=buttonMode?'buttons':'select';
+ $('v2FilterMode').setAttribute('aria-pressed',String(buttonMode));$('v2FilterModeLabel').textContent=buttonMode?'Списки':'Кнопки';
  document.documentElement.style.setProperty('--v2-accent',v2Prefs.accent);
  $('v2Theme').value=v2Prefs.theme;$('v2Accent').value=v2Prefs.accent;$('v2Density').value=v2Prefs.density;
  $('v2Grid').setAttribute('aria-pressed',String(v2Prefs.view!=='list'));$('v2List').setAttribute('aria-pressed',String(v2Prefs.view==='list'));
@@ -35,7 +38,30 @@ function v2Matches(x,q){if(!q)return true;const hay=v2Norm([x.name,x.key,x.model
 function v2Remember(x){if(x.hidden||x.autoHidden)return;v2HistoryKeys=[x.key,...v2HistoryKeys.filter(k=>k!==x.key)].slice(0,100);v2Write('history',v2HistoryKeys)}
 function v2ResetFilters(){for(const id of ['q','cat','kind','sub','named','v2Rarity','v2Fill'])$(id).value='';updateSub();page=0}
 function v2LeaveViews(){recentOnly=false;v2HistoryOnly=false;$('recentButton').setAttribute('aria-pressed','false');$('recentButton').textContent='Недавно добавленные';$('v2History').setAttribute('aria-pressed','false')}
+const v2FilterIds=['cat','kind','sub','named','v2Rarity','v2Fill'];
+const v2FilterEmpty={cat:'Все',kind:'Все разделы',sub:'Все подкатегории',named:'Все',v2Rarity:'Все',v2Fill:'Все'};
+const v2FilterPlaceholder={kind:'Выберите одежду',sub:'Выберите категорию'};
+function v2SyncOptionStrip(id){
+ const select=$(id),strip=$('v2Options-'+id);
+ const disabled=select.disabled;
+ const options=Array.from(select.options||[]);
+ const signature=JSON.stringify([disabled,options.map(o=>[o.value,o.textContent])]);
+ if(strip.dataset.signature!==signature){
+  strip.dataset.signature=signature;strip.replaceChildren();
+  if(disabled){strip.append(el('span','v2-filter-placeholder',v2FilterPlaceholder[id]||'Нет вариантов'));return}
+  for(const option of options){
+   const b=el('button','v2-filter-option',option.value?option.textContent:v2FilterEmpty[id]);b.type='button';b.dataset.value=option.value;
+   if(id==='v2Rarity')b.dataset.rarity=option.value;
+   b.onclick=()=>{if(select.disabled)return;select.value=option.value;select.dispatchEvent(new Event(id==='v2Rarity'||id==='v2Fill'?'change':'input',{bubbles:true}))};
+   strip.append(b);
+  }
+ }
+ for(const b of strip.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.value===select.value));
+}
+function v2SyncFilters(){for(const id of v2FilterIds)v2SyncOptionStrip(id);v2RarityColor($('v2Rarity'))}
+
 function v2RefreshNav(){
+ v2SyncFilters();
  const counts=new Map();for(const x of items)if(visibleItem(x))counts.set(x.cat,(counts.get(x.cat)||0)+1);
  const nav=$('v2Categories');nav.replaceChildren();const add=(key,label,n)=>{const b=el('button','v2-category');b.type='button';b.setAttribute('aria-pressed',String($('cat').value===key&&!v2HistoryOnly&&!recentOnly));b.append(el('span','',label),el('small','',String(n)));b.onclick=()=>{v2LeaveViews();$('cat').value=key;updateSub();page=0;render()};nav.append(b)};
  add('','Все предметы',[...counts.values()].reduce((a,b)=>a+b,0));for(const [key,n] of [...counts].sort((a,b)=>a[0].localeCompare(b[0],'ru')))add(key,key,n);
@@ -52,6 +78,7 @@ $('v2Settings').onclick=()=>$('v2SettingsDialog').showModal();$('v2CloseSettings
 for(const [id,key] of [['v2Theme','theme'],['v2Accent','accent'],['v2Density','density']])$(id).onchange=()=>{v2Prefs[key]=$(id).value;v2ApplyPrefs()};
 $('v2ResetSettings').onclick=()=>{v2Prefs={...v2Defaults};v2ApplyPrefs()};
 $('v2Grid').onclick=()=>{v2Prefs.view='grid';v2ApplyPrefs()};$('v2List').onclick=()=>{v2Prefs.view='list';v2ApplyPrefs()};
+$('v2FilterMode').onclick=()=>{v2Prefs.filterMode=v2Prefs.filterMode==='buttons'?'select':'buttons';v2ApplyPrefs();v2SyncFilters()};
 $('v2Reset').onclick=()=>{v2LeaveViews();v2ResetFilters();render()};
 for(const id of ['v2Rarity','v2Fill'])$(id).onchange=()=>{page=0;render()};
 $('v2History').onclick=()=>{const next=!v2HistoryOnly;v2LeaveViews();v2HistoryOnly=next;v2ResetFilters();render()};
