@@ -60,17 +60,66 @@ function v2SyncOptionStrip(id){
 }
 function v2SyncFilters(){for(const id of v2FilterIds)v2SyncOptionStrip(id);v2RarityColor($('v2Rarity'))}
 
+function v2NavChoose(cat,kind='',sub=''){
+ v2LeaveViews();$('cat').value=cat;updateSub();
+ if(kind){$('kind').value=kind;updateSub(true)}
+ if(sub)$('sub').value=sub;
+ page=0;render();
+}
+function v2NavRows(rows,query){
+ const match=s=>v2Norm(s).includes(query);
+ const groups=new Map();
+ for(const x of rows){if(!groups.has(x.cat))groups.set(x.cat,[]);groups.get(x.cat).push(x)}
+ const result=[];
+ for(const [cat,all] of [...groups].sort((a,b)=>a[0].localeCompare(b[0],'ru'))){
+  const catMatch=!query||match(cat);
+  const kinds=cat==='Одежда'?['Одежда','Одежда и обувь','Головные уборы']:[''];
+  const branches=kinds.map(kind=>{
+   const members=kind?all.filter(x=>x.kind===kind):all;
+   const subCounts=new Map();
+   for(const x of members)for(const sub of new Set(x.subFilters||[x.sub]))if(sub)subCounts.set(sub,(subCounts.get(sub)||0)+1);
+   const kindMatch=!!kind&&match(kind);
+   const subs=[...subCounts].sort((a,b)=>a[0].localeCompare(b[0],'ru')).filter(([sub])=>catMatch||kindMatch||match(sub));
+   return {kind,count:members.length,subs,match:catMatch||kindMatch||subs.length>0};
+  }).filter(b=>b.count&&b.match);
+  if(catMatch||branches.length)result.push({cat,count:all.length,branches});
+ }
+ return result;
+}
+function v2RenderSidebar(){
+ const nav=$('v2Categories'),search=v2Norm($('v2NavSearch').value),rows=items.filter(visibleItem),cat=$('cat').value,kind=$('kind').value,sub=$('sub').value;
+ const scroll=nav.scrollTop;nav.replaceChildren();
+ const add=(parent,label,count,active,onclick,cls='v2-category',expanded=null)=>{
+  const b=el('button',cls);b.type='button';b.setAttribute('aria-pressed',String(active));if(expanded!==null)b.setAttribute('aria-expanded',String(expanded));
+  b.append(el('span','v2-nav-name',(expanded===null?'':expanded?'▾ ':'▸ ')+label),el('small','',String(count)));b.onclick=onclick;parent.append(b);
+ };
+ if(!search)add(nav,'Все предметы',rows.length,!cat&&!v2HistoryOnly&&!recentOnly,()=>v2NavChoose(''));
+ const groups=v2NavRows(rows,search);
+ for(const group of groups){
+  const isCat=cat===group.cat&&!v2HistoryOnly&&!recentOnly,expanded=isCat||!!search;
+  add(nav,group.cat,group.count,isCat&&!kind&&!sub,()=>v2NavChoose(group.cat),'v2-category',group.branches.length?expanded:null);
+  if(!expanded)continue;
+  const tree=el('div','v2-nav-tree');nav.append(tree);
+  for(const branch of group.branches){
+   const isKind=isCat&&kind===branch.kind;
+   if(branch.kind)add(tree,branch.kind,branch.count,isKind&&!sub,()=>v2NavChoose(group.cat,branch.kind),'v2-nav-child',isKind||!!search);
+   if(branch.kind&&!isKind&&!search)continue;
+   const parent=branch.kind?el('div','v2-nav-leaves'):tree;if(branch.kind)tree.append(parent);
+   for(const [name,count] of branch.subs)add(parent,name,count,isKind&&sub===name,()=>v2NavChoose(group.cat,branch.kind,name),'v2-nav-child v2-nav-leaf');
+  }
+ }
+ if(!groups.length&&search)nav.append(el('p','v2-nav-empty','Ничего не найдено'));
+ nav.scrollTop=scroll;
+}
 function v2RefreshNav(){
  v2SyncFilters();
- const counts=new Map();for(const x of items)if(visibleItem(x))counts.set(x.cat,(counts.get(x.cat)||0)+1);
- const nav=$('v2Categories');nav.replaceChildren();const add=(key,label,n)=>{const b=el('button','v2-category');b.type='button';b.setAttribute('aria-pressed',String($('cat').value===key&&!v2HistoryOnly&&!recentOnly));b.append(el('span','',label),el('small','',String(n)));b.onclick=()=>{v2LeaveViews();$('cat').value=key;updateSub();page=0;render()};nav.append(b)};
- add('','Все предметы',[...counts.values()].reduce((a,b)=>a+b,0));for(const [key,n] of [...counts].sort((a,b)=>a[0].localeCompare(b[0],'ru')))add(key,key,n);
+ v2RenderSidebar();
  $('v2History').setAttribute('aria-pressed',String(v2HistoryOnly));const chips=$('v2Chips');chips.replaceChildren();
  for(const id of ['q','cat','kind','sub','named','v2Rarity','v2Fill']){const field=$(id);if(!field.value)continue;const label=field.tagName==='SELECT'?field.selectedOptions[0]?.textContent:field.value;const b=el('button','v2-chip',label+' ×');b.type='button';b.onclick=()=>{field.value='';if(id==='cat'||id==='kind')updateSub(id==='kind');page=0;render()};chips.append(b)}
 }
 function v2RangeSelect(x,checked){const prev=v2Anchor;v2Anchor=x.key;const shift=v2Shift;v2Shift=false;if(!shift||!prev)return false;const a=v2Results.findIndex(y=>y.key===prev),b=v2Results.findIndex(y=>y.key===x.key);if(a<0||b<0)return false;for(const y of v2Results.slice(Math.min(a,b),Math.max(a,b)+1)){if(checked){if(selectedKeys.size>=50)break;selectedKeys.add(y.key)}else selectedKeys.delete(y.key)}return true}
 function v2SelectFound(){if(!editorMode||editBusy)return;for(const x of v2Results){if(selectedKeys.size>=50)break;selectedKeys.add(x.key)}refreshSelection();render();editorMsg('editorStatus','Выбрано '+selectedKeys.size+' из '+v2Results.length+' найденных (лимит 50).')}
-async function v2OpenTable(){if(!editorMode||editBusy||v2TableBusy)return;const rows=selectedItems().length?selectedItems():currentPageItems;if(!rows.length)return;if(rows.length>50){editorMsg('editorStatus','Выберите не более 50 предметов.',true);return}const body=$('v2TableRows');body.replaceChildren();$('v2TableStatus').textContent='';for(const x of rows){const fields=effectiveFields(x),tr=el('tr');tr.dataset.key=x.key;tr.dataset.expected=communityItems[x.key]?.updatedAt||'';const key=el('td','',x.key);tr.append(key);for(const k of ['name','price','rarity']){const td=el('td'),input=document.createElement(k==='rarity'?'select':'input');input.dataset.field=k;if(k==='rarity'){const values=[...$('suggestRarity').options].map(o=>o.value);const current=v2NormalizeRarity(fields.rarity);if(current&&!values.includes(current)){const legacy=new Option(current+' (старое значение)',current);legacy.disabled=true;input.add(legacy)}for(const value of values)input.add(new Option(value||'—',value));input.value=current;v2RarityColor(input);input.addEventListener('change',()=>v2RarityColor(input))}else if(k==='price')priceInput(input,fields.price);else{input.value=fields.name;input.maxLength=100}input.dataset.original=input.value;td.append(input);tr.append(td)}body.append(tr)}$('v2TableDialog').showModal()}
+async function v2OpenTable(){if(!editorMode||editBusy||v2TableBusy)return;const rows=selectedItems().length?selectedItems():currentPageItems.slice(0,50);if(!rows.length)return;if(rows.length>50){editorMsg('editorStatus','Выберите не более 50 предметов.',true);return}const body=$('v2TableRows');body.replaceChildren();$('v2TableStatus').textContent='';for(const x of rows){const fields=effectiveFields(x),tr=el('tr');tr.dataset.key=x.key;tr.dataset.expected=communityItems[x.key]?.updatedAt||'';const key=el('td','',x.key);tr.append(key);for(const k of ['name','price','rarity']){const td=el('td'),input=document.createElement(k==='rarity'?'select':'input');input.dataset.field=k;if(k==='rarity'){const values=[...$('suggestRarity').options].map(o=>o.value);const current=v2NormalizeRarity(fields.rarity);if(current&&!values.includes(current)){const legacy=new Option(current+' (старое значение)',current);legacy.disabled=true;input.add(legacy)}for(const value of values)input.add(new Option(value||'—',value));input.value=current;v2RarityColor(input);input.addEventListener('change',()=>v2RarityColor(input))}else if(k==='price')priceInput(input,fields.price);else{input.value=fields.name;input.maxLength=100}input.dataset.original=input.value;td.append(input);tr.append(td)}body.append(tr)}$('v2TableDialog').showModal()}
 async function v2SaveTable(){if(v2TableBusy||editBusy||!editorMode)return;const changes=[],names={};try{for(const tr of $('v2TableRows').rows){const fields={};for(const input of tr.querySelectorAll('[data-field]')){const k=input.dataset.field;if(k==='price'){const n=parsePrice(input.value);if(n!==parsePrice(input.dataset.original))fields.price=n}else if(input.value.trim()!==input.dataset.original)fields[k]=input.value.trim()}if(Object.keys(fields).length){changes.push({key:tr.dataset.key,expected:tr.dataset.expected||null,fields});names[tr.dataset.key]=items.find(x=>x.key===tr.dataset.key)?.name||''}}if(!changes.length){$('v2TableStatus').textContent='Нет изменений';return}}catch(e){$('v2TableStatus').textContent=e.message;return}v2TableBusy=editBusy=true;refreshSelection();$('v2SaveTable').disabled=$('v2CloseTable').disabled=true;$('v2TableStatus').textContent='Сохранение…';try{const d=await editorApi('edit-catalog',{changes,names});applyCatalogUpdate(d.updated);$('v2TableDialog').close();editorMsg('editorStatus','Сохранено: '+changes.length+(d.logNotified===false?' · Лог не отправлен.':''))}catch(e){$('v2TableStatus').textContent=e.message;if(e.status===401){$('v2TableDialog').close();disableEditor();showEditorLogin()}else if(e.status===409){$('v2TableStatus').textContent=e.message+' — закройте таблицу и откройте заново.';try{await syncEditor()}catch{}}}finally{v2TableBusy=editBusy=false;$('v2SaveTable').disabled=$('v2CloseTable').disabled=false;refreshSelection();render()}}
 const v2OldEnter=enterEditor;enterEditor=async function(){if(location.origin!==EDIT_ORIGIN){const url=new URL('/v2/index.html',EDIT_ORIGIN);url.searchParams.set('edit','1');if(active&&$('detail').open)url.searchParams.set('item',active.key);if($('q').value)url.searchParams.set('q',$('q').value);location.href=url.href;return}return v2OldEnter()};
 $('editorStart').onclick=enterEditor;
@@ -88,6 +137,8 @@ $('v2CopyName').onclick=async()=>{if(!active?.named)return;try{await navigator.c
 $('v2Spin').onclick=()=>{if(v2SpinTimer){clearInterval(v2SpinTimer);v2SpinTimer=null}else v2SpinTimer=setInterval(()=>{if($('model3dDialog').open){viewYaw+=.04;redraw3d()}},60);$('v2Spin').setAttribute('aria-pressed',String(!!v2SpinTimer))};
 $('model3dDialog').addEventListener('close',()=>{clearInterval(v2SpinTimer);v2SpinTimer=null;$('v2Spin').setAttribute('aria-pressed','false')});
 $('v2Download').onclick=()=>{if(!viewModel||!viewParts)return;const a=document.createElement('a');a.download=viewModel.key.replace(':','_')+'.png';a.href=$('model3dCanvas').toDataURL('image/png');a.click()};
+$('v2NavSearch').oninput=v2RenderSidebar;
+$('selectPage').onclick=()=>{if(!editorMode||editBusy)return;for(const x of currentPageItems){if(selectedKeys.size>=50)break;selectedKeys.add(x.key)}refreshSelection();render()};
 $('v2SelectResults').onclick=v2SelectFound;$('v2Table').onclick=v2OpenTable;$('v2SaveTable').onclick=v2SaveTable;$('v2CloseTable').onclick=()=>{if(!v2TableBusy)$('v2TableDialog').close()};$('v2TableDialog').addEventListener('cancel',e=>{if(v2TableBusy)e.preventDefault()});
 document.addEventListener('keydown',e=>{if(!editorMode||editBusy||document.querySelector('dialog[open]')||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)||e.target?.isContentEditable)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){e.preventDefault();v2SelectFound()}});
 v2ApplyPrefs();

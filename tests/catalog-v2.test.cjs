@@ -12,7 +12,7 @@ test('v2 is independent and uses the same shared catalog assets',()=>{
  const scripts=[...html.matchAll(/<script src="((?:js|v2)\/[^"?]+)(?:\?[^"]*)?"><\/script>/g)].map(m=>m[1]);
  assert.equal(scripts.at(-1),'js/main.js');assert.ok(scripts.includes('v2/catalog.js'));assert.ok(scripts.includes('v2/ui.js'));
  for(const script of scripts)new vm.Script(read(script),{filename:script});
- for(const id of ['v2Categories','v2History','v2Table','v2Rarity','v2Fill','v2Settings','v2Spin','v2Download','v2FilterMode','v2FilterPanel','v2Options-cat','v2Options-kind','v2Options-sub','v2Options-named','bulkHide','bulkShow'])assert.ok(ids.includes(id),id);
+ for(const id of ['v2Categories','v2NavSearch','statsButton','v2History','v2Table','v2Rarity','v2Fill','v2Settings','v2Spin','v2Download','v2FilterMode','v2FilterPanel','v2Options-cat','v2Options-kind','v2Options-sub','v2Options-named','bulkHide','bulkShow'])assert.ok(ids.includes(id),id);
  const rarity=html.match(/<select id="suggestRarity">([\s\S]*?)<\/select>/)[1];
  for(const name of ["Common","Uncommon","Epic","Legendary","Ultra","Secret","Limited","Event","Season","RPMPass","Collab","Collection"])assert.ok(rarity.includes('value="'+name+'"'),name);
  for(const name of ['Basic','Rare','Luxury','Elite','Ultimate'])assert.ok(!rarity.includes('value="'+name+'"'),name);
@@ -23,6 +23,13 @@ test('v2 is independent and uses the same shared catalog assets',()=>{
  const context=vm.createContext({document,location,URLSearchParams,URL,console,window:{parent:{location}},localStorage:{getItem(){return null},setItem(){}},fetch(){throw Error('Unexpected network')}});
  for(const script of scripts)new vm.Script(read(script),{filename:script}).runInContext(context);
  assert.equal(typeof context.window.archiveAdminPreview,'function');
+ assert.equal(vm.runInContext('V2_PAGE_SIZE',context),100);
+ assert.equal(vm.runInContext('size',context),48);
+ assert.match(html,/<div class="v2-sidebar-heading">[\s\S]*?id="statsButton"/);
+ assert.doesNotMatch(html,/Игровые модели, названия и характеристики в одном месте/);
+ const navData=vm.runInContext("v2NavRows([{cat:'Одежда',kind:'Головные уборы',sub:'Маски'},{cat:'Мебель',sub:'Столы'}],'маски')",context);
+ assert.equal(navData.length,1);assert.equal(navData[0].cat,'Одежда');assert.equal(navData[0].branches[0].kind,'Головные уборы');
+ assert.equal(typeof elements.get('v2NavSearch').oninput,'function');
  assert.equal(document.body.dataset.filterMode,'select');
  vm.runInContext("v2Prefs.filterMode='buttons';v2ApplyPrefs()",context);
  assert.equal(document.body.dataset.filterMode,'buttons');
