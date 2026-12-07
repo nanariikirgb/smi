@@ -78,7 +78,7 @@ $('v2Settings').onclick=()=>$('v2SettingsDialog').showModal();$('v2CloseSettings
 for(const [id,key] of [['v2Theme','theme'],['v2Accent','accent'],['v2Density','density']])$(id).onchange=()=>{v2Prefs[key]=$(id).value;v2ApplyPrefs()};
 $('v2ResetSettings').onclick=()=>{v2Prefs={...v2Defaults};v2ApplyPrefs()};
 $('v2Grid').onclick=()=>{v2Prefs.view='grid';v2ApplyPrefs()};$('v2List').onclick=()=>{v2Prefs.view='list';v2ApplyPrefs()};
-$('v2FilterMode').onclick=()=>{v2Prefs.filterMode=v2Prefs.filterMode==='buttons'?'select':'buttons';v2ApplyPrefs();v2SyncFilters()};
+$('v2FilterMode').onclick=()=>{v2Prefs.filterMode=document.body.dataset.filterMode==='buttons'?'select':'buttons';v2ApplyPrefs();v2SyncFilters()};
 $('v2Reset').onclick=()=>{v2LeaveViews();v2ResetFilters();render()};
 for(const id of ['v2Rarity','v2Fill'])$(id).onchange=()=>{page=0;render()};
 $('v2History').onclick=()=>{const next=!v2HistoryOnly;v2LeaveViews();v2HistoryOnly=next;v2ResetFilters();render()};

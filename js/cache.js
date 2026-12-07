@@ -37,9 +37,37 @@ async function downloadPack(showProgress=true){
  const [base,extra]=await Promise.all([downloadBasePack(showProgress),extraPack()]);
  return {...base,extraBuffer:extra.buffer,validator:packValidator(base.validator,extra)};
 }
+// Published builds provide individual immutable model/texture assets. Keep ZIP fallback for legacy deployments.
+async function openPublishedAssets(digest){
+ if(buildMode||!(/^[a-f0-9]{64}$/.test(digest||'')))return null;
+ const base='data/pack-assets/'+digest+'/';
+ try{
+  const r=await fetch(base+'index.json',{cache:'force-cache',signal:AbortSignal.timeout(5000)});
+  if(!r.ok)return null;
+  const manifest=await r.json();
+  if(manifest.digest!==digest||!Array.isArray(manifest.files)||!manifest.files.length)return null;
+  const files=Object.create(null);
+  for(const name of manifest.files){
+   if(typeof name!=='string'||!name.startsWith('assets/minecraft/')||name.split('/').some(p=>!p||p==='.'||p==='..')||!(/\.(json|png)$/i.test(name)))return null;
+   files[name]=true;
+  }
+  return {files,file(name){
+   if(!Object.hasOwn(files,name))return null;
+   return {async:async type=>{
+    const response=await fetch(base+name.split('/').map(encodeURIComponent).join('/'),{cache:'force-cache',signal:AbortSignal.timeout(12000)});
+    if(!response.ok)throw Error('Файл модели недоступен: '+response.status);
+    if(type==='string')return response.text();
+    if(type==='blob')return response.blob();
+    if(type==='uint8array')return new Uint8Array(await response.arrayBuffer());
+    throw Error('Неподдерживаемый формат');
+   }};
+  }};
+ }catch(e){console.warn('Individual assets unavailable',e);return null}
+}
 async function unpackLazy(){
  if(zip)return zip;
  if(!zipPromise)zipPromise=(async()=>{
+  const published=await openPublishedAssets(packInfo?.digest);if(published){zip=published;return zip}
   let buffer=packBuffer,extra=extraBuffer;
   if(!buffer){const record=await cacheGet('state','archive');if(record?.version===packInfo?.version&&record.buffer instanceof ArrayBuffer&&(!packInfo.extraDigest||record.extraBuffer instanceof ArrayBuffer)){buffer=record.buffer;extra=record.extraBuffer||null}}
   if(!buffer){
@@ -63,31 +91,33 @@ async function unpackLazy(){
 }
 async function initPack(){
  prebuilt=null;let extra=null;
- try{extra=await extraPack('HEAD')}catch(e){console.warn('Дополнение недоступно',e)}
- if(!buildMode&&extra!==null){try{
+ // The index and images are part of the same published artifact; no archive request is needed on startup.
+ if(!buildMode){try{
   const response=await fetch('data/previews/manifest.json',{cache:'no-cache',signal:AbortSignal.timeout(5000)});
   if(response.ok){const m=await response.json();
-   if(m.indexVersion===INDEX_VERSION&&m.previewVersion===PREVIEW_VERSION&&/^[a-f0-9]{64}$/.test(m.digest)&&Boolean(m.extraDigest)===extra.present&&Array.isArray(m.models)&&m.models.length&&Array.isArray(m.ready)&&typeof m.thumbVersion==='string'){
+   if(m.indexVersion===INDEX_VERSION&&m.previewVersion===PREVIEW_VERSION&&/^[a-f0-9]{64}$/.test(m.digest)&&Array.isArray(m.models)&&m.models.length&&Array.isArray(m.ready)&&typeof m.thumbVersion==='string'){
     prebuilt={...m,keys:new Set(m.ready)};packInfo={indexVersion:INDEX_VERSION,version:m.digest,digest:m.digest,extraDigest:m.extraDigest||null,models:m.models};progress(85,'Готовый каталог получен');return {data:new Map(m.models.map(x=>[x.key,x])),warm:true}
    }
   }
  }catch(e){console.warn('Prebuilt previews unavailable',e)}}
  const saved=await cacheGet('state','packInfo');let validator=null,online=true;
+ try{extra=await extraPack('HEAD')}catch(e){console.warn('Дополнение недоступно',e)}
  try{const head=await fetch('data/resourcepack.zip',{method:'HEAD',cache:'no-cache',signal:AbortSignal.timeout(10000)});if(!head.ok)throw Error('HEAD '+head.status);if(extra===null)extra=await extraPack('HEAD');validator=packValidator(fingerprintHeaders(head),extra)}catch(e){online=false;console.warn('Archive version check failed',e)}
  const valid=saved?.indexVersion===INDEX_VERSION&&saved.version&&Array.isArray(saved.models)&&saved.models.length>0;
- if(valid&&((validator&&validator===saved.validator)||!online)){packInfo=saved;progress(85,online?'Каталог найден в кэше':'Нет связи, используется сохранённый каталог');return {data:new Map(saved.models.map(x=>[x.key,x])),warm:true}}
+ if(valid&&((validator&&validator===saved.validator)||!online||(!validator&&Date.now()-Number(saved.checkedAt||0)<86400000))){packInfo=saved;progress(85,online?'Каталог найден в кэше':'Нет связи, используется сохранённый каталог');return {data:new Map(saved.models.map(x=>[x.key,x])),warm:true}}
  let fresh;try{fresh=await downloadPack(true)}catch(e){if(valid){packInfo=saved;progress(85,'Используется сохранённый каталог');return {data:new Map(saved.models.map(x=>[x.key,x])),warm:true}}throw e}
  const identity=await packDigest(fresh.buffer,fresh.extraBuffer),digest=identity.digest;
  if(valid&&digest&&digest===saved.digest){
-  packInfo={...saved,...identity,validator:fresh.validator};await cachePut('state','archive',{version:packInfo.version,buffer:fresh.buffer,extraBuffer:fresh.extraBuffer});await cachePut('state','packInfo',packInfo);packBuffer=fresh.buffer;extraBuffer=fresh.extraBuffer;return {data:new Map(saved.models.map(x=>[x.key,x])),warm:true}
+  packInfo={...saved,...identity,validator:validator||fresh.validator,checkedAt:Date.now()};await cachePut('state','archive',{version:packInfo.version,buffer:fresh.buffer,extraBuffer:fresh.extraBuffer});await cachePut('state','packInfo',packInfo);packBuffer=fresh.buffer;extraBuffer=fresh.extraBuffer;return {data:new Map(saved.models.map(x=>[x.key,x])),warm:true}
  }
- packInfo={indexVersion:INDEX_VERSION,version:digest||randomVersion(),...identity,validator:fresh.validator,models:[]};packBuffer=fresh.buffer;extraBuffer=fresh.extraBuffer;progress(76,'Распаковка архива…');await unpackLazy();const data=await scanModels();if(!data.size)throw Error('В архиве не найдены модели');packInfo.models=[...data.values()];await cachePut('state','archive',{version:packInfo.version,buffer:fresh.buffer,extraBuffer:fresh.extraBuffer});await cachePut('state','packInfo',packInfo);return {data,warm:false}
+ packInfo={indexVersion:INDEX_VERSION,version:digest||randomVersion(),...identity,validator:validator||fresh.validator,checkedAt:Date.now(),models:[]};packBuffer=fresh.buffer;extraBuffer=fresh.extraBuffer;progress(76,'Распаковка архива…');await unpackLazy();const data=await scanModels();if(!data.size)throw Error('В архиве не найдены модели');packInfo.models=[...data.values()];await cachePut('state','archive',{version:packInfo.version,buffer:fresh.buffer,extraBuffer:fresh.extraBuffer});await cachePut('state','packInfo',packInfo);return {data,warm:false}
 }
 async function initThumbVersion(assemblyData){const hash=await sha256(new TextEncoder().encode(JSON.stringify(assemblyData)));thumbVersion=packInfo.version+':'+PREVIEW_VERSION+':'+(hash||JSON.stringify(assemblyData));if(prebuilt&&prebuilt.thumbVersion!==thumbVersion)prebuilt=null;const prev=await cacheGet('state','thumbVersion');if(prev!==thumbVersion){await cacheClear('thumbs');await cachePut('state','thumbVersion',thumbVersion)}}
 let runningRenders=0;const renderQueue=[];
 function scheduleRender(fn,priority){return new Promise((resolve,reject)=>{const job={fn,resolve,reject};if(priority)renderQueue.unshift(job);else renderQueue.push(job);pumpRenders()})}
 function pumpRenders(){while(runningRenders<3&&renderQueue.length){const job=renderQueue.shift();runningRenders++;Promise.resolve().then(job.fn).then(job.resolve,job.reject).finally(()=>{runningRenders--;pumpRenders()})}}
-function startBackground(){const generation=++backgroundGeneration;if(storageFailed||prebuilt||buildMode)return;let i=0,completed=0;const work=async()=>{if(generation!==backgroundGeneration||storageFailed||cacheClearing)return;if(document.hidden){setTimeout(work,2000);return}if(renderQueue.length||runningRenders){setTimeout(work,800);return}if(i>=items.length){$('cacheNote').hidden=false;$('cacheNote').textContent='Превью готовы: '+completed+' / '+items.length+'. Готовые изображения сохранены в кэше.';return}const x=items[i++];if(await thumb(x,false))completed++;if(generation===backgroundGeneration&&!storageFailed)setTimeout(work,120)};setTimeout(work,1500)}
+// Generate previews only for requested cards, not the entire catalog in the background.
+function startBackground(){backgroundGeneration++}
 
 function staticThumbPath(key){return 'data/previews/'+encodeURIComponent(key.replace(':','_'))+'.png'}
 async function loadStaticThumb(key){if(!prebuilt?.keys.has(key))return '';try{const r=await fetch(staticThumbPath(key),{cache:'force-cache'});if(!r.ok)return '';const blob=await r.blob();if(blob.type!=='image/png'||blob.size>500000)return '';return await new Promise((resolve,reject)=>{const f=new FileReader();f.onload=()=>resolve(f.result);f.onerror=reject;f.readAsDataURL(blob)})}catch{return ''}}

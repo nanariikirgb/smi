@@ -9,7 +9,7 @@ test('v2 is independent and uses the same shared catalog assets',()=>{
  assert.match(html,/<base href="\.\.\/">/);
  assert.doesNotMatch(original,/v2\/ui\.js/);
  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(ids).size,ids.length);
- const scripts=[...html.matchAll(/<script src="((?:js|v2)\/[^"]+)"><\/script>/g)].map(m=>m[1]);
+ const scripts=[...html.matchAll(/<script src="((?:js|v2)\/[^"?]+)(?:\?[^"]*)?"><\/script>/g)].map(m=>m[1]);
  assert.equal(scripts.at(-1),'js/main.js');assert.ok(scripts.includes('v2/catalog.js'));assert.ok(scripts.includes('v2/ui.js'));
  for(const script of scripts)new vm.Script(read(script),{filename:script});
  for(const id of ['v2Categories','v2History','v2Table','v2Rarity','v2Fill','v2Settings','v2Spin','v2Download','v2FilterMode','v2FilterPanel','v2Options-cat','v2Options-kind','v2Options-sub','v2Options-named','bulkHide','bulkShow'])assert.ok(ids.includes(id),id);
@@ -26,6 +26,8 @@ test('v2 is independent and uses the same shared catalog assets',()=>{
  assert.equal(document.body.dataset.filterMode,'select');
  vm.runInContext("v2Prefs.filterMode='buttons';v2ApplyPrefs()",context);
  assert.equal(document.body.dataset.filterMode,'buttons');
+ assert.match(html,/v2\/ui\.js\?v=/);
+ assert.match(read('js/cache.js'),/openPublishedAssets/);
  assert.match(html,/<div class="v2-dependent-filters">/);
  assert.match(read('v2/catalog.js'),/kind\.disabled=!kinds\.length/);
  assert.match(read('v2/catalog.js'),/sub\.disabled=!c\|\|!values\.length/);

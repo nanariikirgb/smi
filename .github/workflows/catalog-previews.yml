@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['index.html', 'js/**', 'css/**', 'v2/**', 'tests/catalog-v2.test.cjs', 'tests/catalog-architecture.test.cjs', 'data/**', '!data/community-items.json', 'scripts/build-previews.mjs', '.github/workflows/catalog-previews.yml']
+    paths: ['index.html', 'js/**', 'css/**', 'v2/**', 'tests/catalog-v2.test.cjs', 'tests/catalog-architecture.test.cjs', 'data/**', '!data/community-items.json', 'scripts/build-previews.mjs', 'scripts/export-pack-assets.py', '.github/workflows/catalog-previews.yml']
 permissions:
   contents: read
   pages: write
@@ -31,6 +31,7 @@ jobs:
       - if: steps.previews.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
       - run: node scripts/build-previews.mjs
+      - run: python3 scripts/export-pack-assets.py
       - if: vars.PAGES_PREBUILT_ENABLED == 'true'
         uses: actions/configure-pages@v5
       - if: vars.PAGES_PREBUILT_ENABLED == 'true'
