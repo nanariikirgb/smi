@@ -74,7 +74,7 @@ function v2NavRows(rows){
   const branches=kinds.map(kind=>{
    const members=kind?all.filter(x=>x.kind===kind):all;
    const subCounts=new Map();
-   for(const x of members)if(x.sub)subCounts.set(x.sub,(subCounts.get(x.sub)||0)+1);
+   if(cat!=='Одежда')for(const x of members)if(x.sub)subCounts.set(x.sub,(subCounts.get(x.sub)||0)+1);
    const subs=[...subCounts].sort((a,b)=>a[0].localeCompare(b[0],'ru'));
    return {kind,count:members.length,subs};
   }).filter(b=>b.count);
@@ -96,8 +96,8 @@ function v2RenderSidebar(){
   const tree=el('div','v2-nav-tree');nav.append(tree);
   for(const branch of group.branches){
    const isKind=kind===branch.kind;
-   if(branch.kind)add(tree,branch.kind,branch.count,isKind,()=>v2NavChoose(group.cat,branch.kind),'v2-nav-child',isKind);
-   if(branch.kind&&!isKind)continue;
+   if(branch.kind)add(tree,branch.kind,branch.count,isKind,()=>v2NavChoose(group.cat,branch.kind),'v2-nav-child',branch.subs.length?isKind:null);
+   if(!branch.subs.length||(branch.kind&&!isKind))continue;
    const parent=branch.kind?el('div','v2-nav-leaves'):tree;if(branch.kind)tree.append(parent);
    for(const [name,count] of branch.subs)add(parent,name,count,isKind&&sub===name,()=>v2NavChoose(group.cat,branch.kind,name),'v2-nav-child v2-nav-leaf');
   }

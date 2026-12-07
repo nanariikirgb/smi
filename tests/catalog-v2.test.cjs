@@ -29,6 +29,8 @@ test('v2 is independent and uses the same shared catalog assets',()=>{
  assert.doesNotMatch(html,/Игровые модели, названия и характеристики в одном месте/);
  const navData=vm.runInContext("v2NavRows([{cat:'Одежда',kind:'Головные уборы',sub:'Маски'},{cat:'Мебель',sub:'Столы'},{cat:'Граффити',sub:'Теги'},{cat:'Еда и напитки',sub:'Рыба'}])",context);
  assert.equal(navData.find(g=>g.cat==='Одежда').branches[0].kind,'Головные уборы');
+ assert.equal(navData.find(g=>g.cat==='Одежда').branches[0].subs.length,0);
+ assert.match(read('v2/catalog.js'),/const values=c==='Одежда'\?\[\]:/);
  assert.equal(navData.find(g=>g.cat==='Еда и напитки').branches[0].subs[0][0],'Рыба');
  assert.equal(navData.find(g=>g.cat==='Мебель').branches.length,0);
  assert.equal(navData.find(g=>g.cat==='Граффити').branches.length,0);
