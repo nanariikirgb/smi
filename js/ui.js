@@ -3,7 +3,7 @@ let v2HistoryOnly=false,v2Results=[],v2Shift=false,v2Anchor=null,v2SpinTimer=nul
 const v2Read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem('rpm-v2:'+key))??fallback}catch{return fallback}};
 const v2Write=(key,value)=>{try{localStorage.setItem('rpm-v2:'+key,JSON.stringify(value))}catch{}};
 let v2HistoryKeys=v2Read('history',[]);if(!Array.isArray(v2HistoryKeys))v2HistoryKeys=[];
-const v2Defaults={theme:'dark',accent:'#b7a7ff',density:'normal',view:'grid',filterMode:'select'};
+const v2Defaults={theme:'dark',accent:'#b7a7ff',density:'normal',view:'grid',filterMode:'select',pageSize:200,rarityBorders:false,sidebarCollapsed:false};
 let v2Prefs={...v2Defaults,...v2Read('preferences',{})};
 function v2ApplyPrefs(){
  if(!['dark','black','light'].includes(v2Prefs.theme))v2Prefs.theme='dark';
@@ -11,6 +11,12 @@ function v2ApplyPrefs(){
  if(!/^#[0-9a-f]{6}$/i.test(v2Prefs.accent))v2Prefs.accent=v2Defaults.accent;
  document.body.dataset.theme=v2Prefs.theme;document.body.dataset.density=v2Prefs.density;
  document.body.dataset.view=v2Prefs.view==='list'?'list':'grid';
+ v2Prefs.pageSize=v2ValidPageSize(v2Prefs.pageSize);V2_PAGE_SIZE=v2Prefs.pageSize;
+ document.body.dataset.rarityBorders=String(v2Prefs.rarityBorders===true);
+ document.body.dataset.sidebarCollapsed=String(v2Prefs.sidebarCollapsed===true);
+ $('v2PageSize').value=String(V2_PAGE_SIZE);$('v2RarityBorders').checked=v2Prefs.rarityBorders===true;
+ $('sidebarToggle').setAttribute('aria-expanded',String(v2Prefs.sidebarCollapsed!==true));
+ $('sidebarToggle').setAttribute('aria-label',v2Prefs.sidebarCollapsed?'Развернуть боковое меню':'Свернуть боковое меню');
  const buttonMode=v2Prefs.filterMode==='buttons';
  document.body.dataset.filterMode=buttonMode?'buttons':'select';
  $('v2FilterMode').setAttribute('aria-pressed',String(buttonMode));$('v2FilterModeLabel').textContent=buttonMode?'Списки':'Кнопки';
@@ -19,6 +25,9 @@ function v2ApplyPrefs(){
  $('v2Grid').setAttribute('aria-pressed',String(v2Prefs.view!=='list'));$('v2List').setAttribute('aria-pressed',String(v2Prefs.view==='list'));
  v2Write('preferences',v2Prefs);
 }
+function v2ValidPageSize(n){n=Number(n);return [50,100,200,400].includes(n)?n:200}
+let v2SearchTimer=null;
+function v2ScheduleSearch(value){$('q').value=value;$('v2NavSearch').value=value;page=0;clearTimeout(v2SearchTimer);v2SearchTimer=setTimeout(()=>{v2SearchTimer=null;render()},100)}
 const v2RarityNames=["Common","Uncommon","Epic","Legendary","Ultra","Secret","Limited","Event","Season","RPMPass","Collab","Collection"];
 const v2RarityAliases=Object.freeze({basic:'Common',rare:'Uncommon',luxury:'Legendary',ultimate:'Ultra'});
 function v2NormalizeRarity(value){
@@ -117,11 +126,15 @@ function v2RangeSelect(x,checked){const prev=v2Anchor;v2Anchor=x.key;const shift
 function v2SelectFound(){if(!editorMode||editBusy)return;for(const x of v2Results){if(selectedKeys.size>=50)break;selectedKeys.add(x.key)}refreshSelection();render();editorMsg('editorStatus','Выбрано '+selectedKeys.size+' из '+v2Results.length+' найденных (лимит 50).')}
 async function v2OpenTable(){if(!editorMode||editBusy||v2TableBusy)return;const rows=selectedItems().length?selectedItems():currentPageItems.slice(0,50);if(!rows.length)return;if(rows.length>50){editorMsg('editorStatus','Выберите не более 50 предметов.',true);return}const body=$('v2TableRows');body.replaceChildren();$('v2TableStatus').textContent='';for(const x of rows){const fields=effectiveFields(x),tr=el('tr');tr.dataset.key=x.key;tr.dataset.expected=communityItems[x.key]?.updatedAt||'';const key=el('td','',x.key);tr.append(key);for(const k of ['name','price','rarity']){const td=el('td'),input=document.createElement(k==='rarity'?'select':'input');input.dataset.field=k;if(k==='rarity'){const values=[...$('suggestRarity').options].map(o=>o.value);const current=v2NormalizeRarity(fields.rarity);if(current&&!values.includes(current)){const legacy=new Option(current+' (старое значение)',current);legacy.disabled=true;input.add(legacy)}for(const value of values)input.add(new Option(value||'—',value));input.value=current;v2RarityColor(input);input.addEventListener('change',()=>v2RarityColor(input))}else if(k==='price')priceInput(input,fields.price);else{input.value=fields.name;input.maxLength=100}input.dataset.original=input.value;td.append(input);tr.append(td)}body.append(tr)}$('v2TableDialog').showModal()}
 async function v2SaveTable(){if(v2TableBusy||editBusy||!editorMode)return;const changes=[],names={};try{for(const tr of $('v2TableRows').rows){const fields={};for(const input of tr.querySelectorAll('[data-field]')){const k=input.dataset.field;if(k==='price'){const n=parsePrice(input.value);if(n!==parsePrice(input.dataset.original))fields.price=n}else if(input.value.trim()!==input.dataset.original)fields[k]=input.value.trim()}if(Object.keys(fields).length){changes.push({key:tr.dataset.key,expected:tr.dataset.expected||null,fields});names[tr.dataset.key]=items.find(x=>x.key===tr.dataset.key)?.name||''}}if(!changes.length){$('v2TableStatus').textContent='Нет изменений';return}}catch(e){$('v2TableStatus').textContent=e.message;return}v2TableBusy=editBusy=true;refreshSelection();$('v2SaveTable').disabled=$('v2CloseTable').disabled=true;$('v2TableStatus').textContent='Сохранение…';try{const d=await editorApi('edit-catalog',{changes,names});applyCatalogUpdate(d.updated);$('v2TableDialog').close();editorMsg('editorStatus','Сохранено: '+changes.length+(d.logNotified===false?' · Лог не отправлен.':''))}catch(e){$('v2TableStatus').textContent=e.message;if(e.status===401){$('v2TableDialog').close();disableEditor();showEditorLogin()}else if(e.status===409){$('v2TableStatus').textContent=e.message+' — закройте таблицу и откройте заново.';try{await syncEditor()}catch{}}}finally{v2TableBusy=editBusy=false;$('v2SaveTable').disabled=$('v2CloseTable').disabled=false;refreshSelection();render()}}
-const v2OldEnter=enterEditor;enterEditor=async function(){if(location.origin!==EDIT_ORIGIN){const url=new URL('/v2/index.html',EDIT_ORIGIN);url.searchParams.set('edit','1');if(active&&$('detail').open)url.searchParams.set('item',active.key);if($('q').value)url.searchParams.set('q',$('q').value);location.href=url.href;return}return v2OldEnter()};
-$('editorStart').onclick=enterEditor;
 $('v2Settings').onclick=()=>$('v2SettingsDialog').showModal();$('v2CloseSettings').onclick=()=>$('v2SettingsDialog').close();
 for(const [id,key] of [['v2Theme','theme'],['v2Accent','accent'],['v2Density','density']])$(id).onchange=()=>{v2Prefs[key]=$(id).value;v2ApplyPrefs()};
-$('v2ResetSettings').onclick=()=>{v2Prefs={...v2Defaults};v2ApplyPrefs()};
+$('v2ResetSettings').onclick=()=>{v2Prefs={...v2Defaults};v2ApplyPrefs();page=0;if(items.length)render()};
+$('v2PageSize').onchange=()=>{v2Prefs.pageSize=v2ValidPageSize($('v2PageSize').value);v2ApplyPrefs();page=0;if(items.length)render()};
+$('v2RarityBorders').onchange=()=>{v2Prefs.rarityBorders=$('v2RarityBorders').checked;v2ApplyPrefs()};
+$('sidebarToggle').onclick=()=>{v2Prefs.sidebarCollapsed=!v2Prefs.sidebarCollapsed;v2ApplyPrefs()};
+let v2HeaderCompact=false,v2ScrollFrame=false;
+window.addEventListener?.('scroll',()=>{if(v2ScrollFrame)return;v2ScrollFrame=true;requestAnimationFrame(()=>{v2ScrollFrame=false;const y=window.scrollY;if((!v2HeaderCompact&&y>100)||(v2HeaderCompact&&y<40)){v2HeaderCompact=!v2HeaderCompact;document.body.dataset.compactHeader=String(v2HeaderCompact)}})},{passive:true});
+$('detail').addEventListener('click',e=>{if(e.target!==$('detail'))return;const r=$('detail').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)$('detail').close()});
 $('v2Grid').onclick=()=>{v2Prefs.view='grid';v2ApplyPrefs()};$('v2List').onclick=()=>{v2Prefs.view='list';v2ApplyPrefs()};
 $('v2FilterMode').onclick=()=>{v2Prefs.filterMode=document.body.dataset.filterMode==='buttons'?'select':'buttons';v2ApplyPrefs();v2SyncFilters()};
 $('v2Reset').onclick=()=>{v2LeaveViews();v2ResetFilters();render()};
@@ -133,10 +146,10 @@ $('v2CopyName').onclick=async()=>{if(!active?.named)return;try{await navigator.c
 $('v2Spin').onclick=()=>{if(v2SpinTimer){clearInterval(v2SpinTimer);v2SpinTimer=null}else v2SpinTimer=setInterval(()=>{if($('model3dDialog').open){viewYaw+=.04;redraw3d()}},60);$('v2Spin').setAttribute('aria-pressed',String(!!v2SpinTimer))};
 $('model3dDialog').addEventListener('close',()=>{clearInterval(v2SpinTimer);v2SpinTimer=null;$('v2Spin').setAttribute('aria-pressed','false')});
 $('v2Download').onclick=()=>{if(!viewModel||!viewParts)return;const a=document.createElement('a');a.download=viewModel.key.replace(':','_')+'.png';a.href=$('model3dCanvas').toDataURL('image/png');a.click()};
-$('v2NavSearch').oninput=()=>{$('q').value=$('v2NavSearch').value;page=0;render()};
+$('v2NavSearch').oninput=()=>v2ScheduleSearch($('v2NavSearch').value);
 $('selectPage').onclick=()=>{if(!editorMode||editBusy)return;for(const x of currentPageItems){if(selectedKeys.size>=50)break;selectedKeys.add(x.key)}refreshSelection();render()};
 $('v2SelectResults').onclick=v2SelectFound;$('v2Table').onclick=v2OpenTable;$('v2SaveTable').onclick=v2SaveTable;$('v2CloseTable').onclick=()=>{if(!v2TableBusy)$('v2TableDialog').close()};$('v2TableDialog').addEventListener('cancel',e=>{if(v2TableBusy)e.preventDefault()});
-document.addEventListener('keydown',e=>{if(!editorMode||editBusy||document.querySelector('dialog[open]')||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)||e.target?.isContentEditable)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){e.preventDefault();v2SelectFound()}});
+document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]')||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)||e.target?.isContentEditable||e.isComposing)return;if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!document.body.classList.contains('loading')){e.preventDefault();$('q').focus();$('q').select();return}if(editorMode&&!editBusy&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){e.preventDefault();v2SelectFound()}});
 v2ApplyPrefs();
 
 for(const id of ['suggestRarity','v2Rarity']){const select=$(id);select.addEventListener('change',()=>v2RarityColor(select));v2RarityColor(select)}

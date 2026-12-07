@@ -5,7 +5,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 root = Path(__file__).resolve().parents[1]
-html = (root / "renderer.js").read_text()
+html = (root / "js/renderer.js").read_text()
 def numbers(pattern):
     return set(map(int, re.search(pattern, html)[1].split(",")))
 
