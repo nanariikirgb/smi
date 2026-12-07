@@ -2,8 +2,8 @@ import {createServer} from 'node:http';
 import {cp,mkdir,readFile,writeFile,stat} from 'node:fs/promises';
 import {resolve,join,extname,sep} from 'node:path';
 const root=process.cwd(),out=resolve(root,'_site'),generated=resolve(root,'.generated-previews');
-const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.json':'application/json','.zip':'application/zip','.png':'image/png'};
-await mkdir(out,{recursive:true});await cp(join(root,'index.html'),join(out,'index.html'));await cp(join(root,'renderer.js'),join(out,'renderer.js'));await cp(join(root,'data'),join(out,'data'),{recursive:true});await writeFile(join(out,'.nojekyll'),'');
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.zip':'application/zip','.png':'image/png'};
+await mkdir(out,{recursive:true});await cp(join(root,'index.html'),join(out,'index.html'));await cp(join(root,'js'),join(out,'js'),{recursive:true});await cp(join(root,'css'),join(out,'css'),{recursive:true});await cp(join(root,'data'),join(out,'data'),{recursive:true});await writeFile(join(out,'.nojekyll'),'');
 let cached=false;
 try{const m=JSON.parse(await readFile(join(generated,'manifest.json'),'utf8'));cached=Array.isArray(m.ready)&&m.ready.length>0&&m.ready.length===m.expected-m.failed.length;if(cached){for(const k of m.ready)await stat(join(generated,k.replace(':','_')+'.png'));console.log('Restoring',m.ready.length,'generated previews')}}catch{cached=false}
 if(!cached){
