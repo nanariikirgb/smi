@@ -34,6 +34,13 @@ test('v2 is independent and uses the same shared catalog assets',()=>{
  assert.equal(navData.find(g=>g.cat==='Еда и напитки').branches[0].subs[0][0],'Рыба');
  assert.equal(navData.find(g=>g.cat==='Мебель').branches.length,0);
  assert.equal(navData.find(g=>g.cat==='Граффити').branches.length,0);
+ const searchCounts=vm.runInContext("(()=>{const rows=[{cat:'Одежда',kind:'Головные уборы',sub:'Маски'},{cat:'Одежда',kind:'Одежда',sub:'Куртки'},{cat:'Еда и напитки',sub:'Рыба'}];return v2NavRows(rows,[rows[0]])})()",context);
+ assert.equal(searchCounts.find(g=>g.cat==='Одежда').count,1);
+ assert.equal(searchCounts.find(g=>g.cat==='Одежда').branches.find(b=>b.kind==='Одежда').count,0);
+ assert.equal(searchCounts.find(g=>g.cat==='Еда и напитки').count,0);
+ assert.equal(searchCounts.find(g=>g.cat==='Еда и напитки').branches[0].subs[0][1],0);
+ assert.match(html,/<div class="v2-nav-extra">[\s\S]*?id="recentButton"[\s\S]*?id="v2History"/);
+ assert.match(read('v2/catalog.js'),/v2RefreshNav\(visible,matching\)/);
  assert.match(html,/id="v2NavSearch"[^>]*placeholder="Поиск предметов…"/);
  assert.match(read('v2/catalog.js'),/new IntersectionObserver/);
  assert.equal(typeof elements.get('v2NavSearch').oninput,'function');

@@ -37,7 +37,7 @@ function v2Near(a,b){if(a.length<4||Math.abs(a.length-b.length)>1)return false;i
 function v2Matches(x,q){if(!q)return true;const hay=v2Norm([x.name,x.key,x.model,...x.ids,...x.aliases,...(x.collections||[]),x.sub].join(' '));return v2Norm(q).split(/\s+/).every(w=>hay.includes(w)||hay.split(/[^\p{L}\p{N}]+/u).some(word=>v2Near(w,word)))}
 function v2Remember(x){if(x.hidden||x.autoHidden)return;v2HistoryKeys=[x.key,...v2HistoryKeys.filter(k=>k!==x.key)].slice(0,100);v2Write('history',v2HistoryKeys)}
 function v2ResetFilters(){for(const id of ['q','cat','kind','sub','named','v2Rarity','v2Fill'])$(id).value='';updateSub();page=0}
-function v2LeaveViews(){recentOnly=false;v2HistoryOnly=false;$('recentButton').setAttribute('aria-pressed','false');$('recentButton').textContent='Недавно добавленные';$('v2History').setAttribute('aria-pressed','false')}
+function v2LeaveViews(){recentOnly=false;v2HistoryOnly=false;$('recentButton').setAttribute('aria-pressed','false');$('v2History').setAttribute('aria-pressed','false')}
 const v2FilterIds=['cat','kind','sub','named','v2Rarity','v2Fill'];
 const v2FilterEmpty={cat:'Все',kind:'Все разделы',sub:'Все подкатегории',named:'Все',v2Rarity:'Все',v2Fill:'Все'};
 const v2FilterPlaceholder={kind:'Выберите одежду',sub:'Выберите категорию'};
@@ -66,7 +66,8 @@ function v2NavChoose(cat,kind='',sub=''){
  if(sub)$('sub').value=sub;
  page=0;render();
 }
-function v2NavRows(rows){
+function v2NavRows(rows,matching=rows){
+ const found=new Set(matching);
  const groups=new Map();
  for(const x of rows){if(!groups.has(x.cat))groups.set(x.cat,[]);groups.get(x.cat).push(x)}
  return [...groups].sort((a,b)=>a[0].localeCompare(b[0],'ru')).map(([cat,all])=>{
@@ -74,22 +75,22 @@ function v2NavRows(rows){
   const branches=kinds.map(kind=>{
    const members=kind?all.filter(x=>x.kind===kind):all;
    const subCounts=new Map();
-   if(cat!=='Одежда')for(const x of members)if(x.sub)subCounts.set(x.sub,(subCounts.get(x.sub)||0)+1);
+   if(cat!=='Одежда')for(const x of members)if(x.sub)subCounts.set(x.sub,(subCounts.get(x.sub)||0)+(found.has(x)?1:0));
    const subs=[...subCounts].sort((a,b)=>a[0].localeCompare(b[0],'ru'));
-   return {kind,count:members.length,subs};
-  }).filter(b=>b.count);
-  return {cat,count:all.length,branches};
+   return {kind,count:members.filter(x=>found.has(x)).length,total:members.length,subs};
+  }).filter(b=>b.total);
+  return {cat,count:all.filter(x=>found.has(x)).length,branches};
  });
 }
-function v2RenderSidebar(){
- const nav=$('v2Categories'),rows=items.filter(visibleItem),cat=$('cat').value,kind=$('kind').value,sub=$('sub').value;
+function v2RenderSidebar(rows=items.filter(visibleItem),matching=rows){
+ const nav=$('v2Categories'),cat=$('cat').value,kind=$('kind').value,sub=$('sub').value;
  const scroll=nav.scrollTop;nav.replaceChildren();
  const add=(parent,label,count,active,onclick,cls='v2-category',expanded=null)=>{
   const b=el('button',cls);b.type='button';b.setAttribute('aria-pressed',String(active));if(expanded!==null)b.setAttribute('aria-expanded',String(expanded));
-  b.append(el('span','v2-nav-name',label),el('small','',String(count)));b.onclick=onclick;parent.append(b);
+  b.dataset.empty=String(count===0);b.append(el('span','v2-nav-name',label),el('small','v2-nav-count',String(count)));b.onclick=onclick;parent.append(b);
  };
- add(nav,'Все предметы',rows.length,!cat&&!v2HistoryOnly&&!recentOnly,()=>v2NavChoose(''));
- for(const group of v2NavRows(rows)){
+ add(nav,'Все предметы',matching.length,!cat&&!v2HistoryOnly&&!recentOnly,()=>v2NavChoose(''));
+ for(const group of v2NavRows(rows,matching)){
   const isCat=cat===group.cat&&!v2HistoryOnly&&!recentOnly;
   add(nav,group.cat,group.count,isCat,()=>v2NavChoose(group.cat),'v2-category',group.branches.length?isCat:null);
   if(!isCat||!group.branches.length)continue;
@@ -104,10 +105,11 @@ function v2RenderSidebar(){
  }
  nav.scrollTop=scroll;
 }
-function v2RefreshNav(){
+function v2RefreshNav(rows,matching){
  if($('v2NavSearch').value!==$('q').value)$('v2NavSearch').value=$('q').value;
  v2SyncFilters();
- v2RenderSidebar();
+ v2RenderSidebar(rows,matching);
+ $('recentButton').setAttribute('aria-pressed',String(recentOnly));
  $('v2History').setAttribute('aria-pressed',String(v2HistoryOnly));const chips=$('v2Chips');chips.replaceChildren();
  for(const id of ['q','cat','kind','sub','named','v2Rarity','v2Fill']){const field=$(id);if(!field.value)continue;const label=field.tagName==='SELECT'?field.selectedOptions[0]?.textContent:field.value;const b=el('button','v2-chip',label+' ×');b.type='button';b.onclick=()=>{field.value='';if(id==='cat'||id==='kind')updateSub(id==='kind');page=0;render()};chips.append(b)}
 }
