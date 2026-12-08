@@ -253,3 +253,5 @@
 .v2 .v2-nav-extra{margin-top:10px;padding-top:8px}
 
 .v2 #catalogPagerTop[hidden],.v2 #catalogPagerBottom[hidden]{display:none!important}
+
+.v2 #rareRepairDialog{width:min(680px,94vw);max-height:85dvh}.v2 #rareRepairRows{display:grid;gap:6px;max-height:50vh;overflow:auto;margin:12px 0}.v2 .rare-repair-row{display:flex;align-items:center;gap:10px;border:1px solid var(--v2-line);border-radius:9px;padding:10px}.v2 .rare-repair-row input{width:18px;height:18px;flex:none;accent-color:var(--v2-accent)}.v2 .rare-repair-row span{display:grid;gap:4px;overflow-wrap:anywhere}

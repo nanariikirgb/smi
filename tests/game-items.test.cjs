@@ -261,4 +261,12 @@ test('game observations and moderation share the existing catalogue and Redis', 
     const result=await moderate('game-list',{cookie,query:{mode:'pending',missing:'collection'}});assert.equal(result.statusCode,200,JSON.stringify(result.body));assert.ok(result.body.rows.every(r=>!r.collection));
   });
 
+  await t.test('Rare repair detects evidence but leaves true Uncommon alone',async()=>{
+    const {candidates}=require('../lib/rarity-repair');
+    const rows=candidates({items:{'paper:1':{rarity:'Uncommon'},'paper:2':{rarity:'Uncommon'},'paper:4':{rarity:'Uncommon'},'paper:6':{rarity:'Rare'}},history:{'paper:4':[{before:{rarity:'Premium'},after:{rarity:'Uncommon'}}]}},{items:{'paper:1':{rarity:'Rare'},'paper:2':{rarity:'Uncommon'}}},new Map());
+    assert.deepEqual(rows.map(r=>r.key).sort(),['paper:1','paper:4']);
+    assert.equal((await moderate('rarity-repair-preview')).statusCode,401);
+    assert.equal((await moderate('rarity-repair-preview',{cookie})).statusCode,200);
+  });
+
 });
