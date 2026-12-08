@@ -595,7 +595,7 @@ final class DashboardScreen extends ArchiveScreen {
         var api = ArchiveSyncClient.api();
         var d = api == null ? new ArchiveApi.Diagnostics(0, 0, "Загрузка") : api.diagnostics();
         return List.of(
-                "RPM Archive Sync 2.0.0",
+                "RPM Archive Sync " + version(loader, "rpm_archive_sync"),
                 "Minecraft "
                         + version(loader, "minecraft")
                         + " · Fabric Loader "

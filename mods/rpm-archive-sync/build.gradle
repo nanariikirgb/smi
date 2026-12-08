@@ -2,7 +2,7 @@ plugins {
     id 'fabric-loom' version '1.6.12'
 }
 
-version = '2.0.0'
+version = '2.0.1'
 group = 'ru.rpmarchive.sync'
 
 repositories { maven { url = 'https://maven.terraformersmc.com/releases/' } }
@@ -54,6 +54,7 @@ tasks.register('verifyArchive', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.output + sourceSets.test.compileClasspath
     mainClass = 'ru.rpmarchive.sync.ArchiveChecks'
+    workingDir = layout.buildDirectory.get().asFile
     enableAssertions = true
 }
 

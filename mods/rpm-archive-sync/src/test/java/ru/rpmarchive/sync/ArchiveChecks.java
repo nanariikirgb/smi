@@ -19,7 +19,7 @@ public final class ArchiveChecks {
         benchmark();
         System.out.println(
                 "PASS configuration, parser, migration, conflicts, persistence, backup, JSON/CSV,"
-                    + " API limits and retry");
+                        + " API limits and retry");
     }
 
     private static void configAndParsing() throws Exception {
@@ -47,10 +47,15 @@ public final class ArchiveChecks {
         config.save(path);
         assert ArchiveConfig.load(path).equals(config);
         assert ArchiveConfig.DEFAULT.token().isEmpty();
-        assert Rarity.canonical("BaSic").equals("Common");
-        assert Rarity.canonical("rare").equals("Uncommon");
-        assert Rarity.canonical("Luxury").equals("Legendary");
-        assert Rarity.canonical("Ultimate").equals("Ultra") && Rarity.canonical("Elite").isEmpty();
+        assert Rarity.canonical("rare").equals("Rare");
+        assert Rarity.canonical(" pReMiUm ").equals("Rare");
+        assert Rarity.canonical("Uncommon").equals("Uncommon");
+        for (var alias : List.of("Basic", "Luxury", "Ultimate", "Elite")) {
+            assert Rarity.canonical(alias).isEmpty();
+        }
+        assert Rarity.inCatalog("Basic").equals("Common");
+        assert Rarity.inCatalog("Luxury").equals("Legendary");
+        assert Rarity.inCatalog("Ultimate").equals("Ultra");
         assert ItemReader.collectionLabel("Коллекция «Old Style»").equals("Old Style");
         assert ItemReader.collectionLabel("[Collection]").isEmpty();
         assert !ItemReader.safeName("example@domain.org");
@@ -70,7 +75,7 @@ public final class ArchiveChecks {
     private static void nbtDisplay() {
         var lore = new net.minecraft.nbt.NbtList();
         lore.add(net.minecraft.nbt.NbtString.of("\"§7Государственная цена: 0$\""));
-        lore.add(net.minecraft.nbt.NbtString.of("\"§d[uLtImAtE]\""));
+        lore.add(net.minecraft.nbt.NbtString.of("\"§d[pReMiUm]\""));
         lore.add(net.minecraft.nbt.NbtString.of("\"Коллекция «Old Style»\""));
         var display = new net.minecraft.nbt.NbtCompound();
         display.put("Lore", lore);
@@ -80,11 +85,42 @@ public final class ArchiveChecks {
         assert read != null
                 && read.price() == 0
                 && read.name().equals("Предмет RPM")
-                && read.rarity().equals("Ultra")
+                && read.rarity().equals("Rare")
                 && read.collection().equals("Old Style");
         assert display.equals(copy);
         display.putString("Name", "{\"text\":\"Моё переименование\"}");
         assert ItemReader.parseDisplay("paper", 1, display).name().isEmpty();
+        for (var entry :
+                Map.of(
+                                "Rare",
+                                "Rare",
+                                "Premium",
+                                "Rare",
+                                "Uncommon",
+                                "Uncommon",
+                                "Basic",
+                                "",
+                                "Luxury",
+                                "",
+                                "Ultimate",
+                                "")
+                        .entrySet()) {
+            var lines = new net.minecraft.nbt.NbtList();
+            lines.add(
+                    net.minecraft.nbt.NbtString.of(
+                            CacheFiles.JSON.toJson("§a[" + entry.getKey() + "]")));
+            lines.add(net.minecraft.nbt.NbtString.of(CacheFiles.JSON.toJson("Цена: 0$")));
+            display.put("Lore", lines);
+            ArchiveItem observed = ItemReader.parseDisplay("paper", 1, display);
+            var payload =
+                    com.google.gson.JsonParser.parseString(CacheFiles.JSON.toJson(observed))
+                            .getAsJsonObject();
+            assert payload.get("rarity").getAsString().equals(entry.getValue()) : entry.getKey();
+        }
+        assert new ArchiveItem("paper", 1, "", null, "Uncommon", "")
+                .normalized()
+                .rarity()
+                .equals("Uncommon");
     }
 
     private static void migrationAndTransfer() throws Exception {

@@ -5,6 +5,7 @@ import java.util.Locale;
 enum Rarity {
     COMMON("Common", 0xAAAAAA),
     UNCOMMON("Uncommon", 0x55AA55),
+    RARE("Rare", 0x8EAAFF),
     EPIC("Epic", 0xC483F8),
     LEGENDARY("Legendary", 0xFFAA00),
     ULTRA("Ultra", 0xAA55FF),
@@ -27,16 +28,19 @@ enum Rarity {
     static String canonical(String label) {
         if (label == null) return "";
         String lower = label.strip().toLowerCase(Locale.ROOT);
-        return switch (lower) {
+        if (lower.equals("premium")) return RARE.label;
+        for (var rarity : values())
+            if (rarity.label.equalsIgnoreCase(lower)) return rarity.label;
+        return "";
+    }
+
+    /** Match legacy metadata as the website displays it. */
+    static String inCatalog(String label) {
+        return switch (label.strip().toLowerCase(Locale.ROOT)) {
             case "basic" -> COMMON.label;
-            case "rare" -> UNCOMMON.label;
             case "luxury" -> LEGENDARY.label;
             case "ultimate" -> ULTRA.label;
-            default -> {
-                for (var rarity : values())
-                    if (rarity.label.equalsIgnoreCase(lower)) yield rarity.label;
-                yield "";
-            }
+            default -> canonical(label);
         };
     }
 

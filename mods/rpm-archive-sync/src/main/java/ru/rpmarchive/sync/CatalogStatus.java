@@ -68,7 +68,7 @@ final class CatalogStatus {
     private void metadata(String key, JsonObject row, String loreKey) {
         Fields old = base.getOrDefault(key, Fields.EMPTY);
         String name = old.name.isEmpty() ? plain(string(row, "name")) : old.name;
-        String rarity = old.rarity.isEmpty() ? Rarity.canonical(string(row, "rarity")) : old.rarity;
+        String rarity = old.rarity.isEmpty() ? Rarity.inCatalog(string(row, "rarity")) : old.rarity;
         String collection = old.collection;
         boolean price = old.price || populated(row, "price");
         var lines = array(row, loreKey);
@@ -80,7 +80,7 @@ final class CatalogStatus {
                     "(?iu)^(?:(?:стандартная|государственная|гос\\.?)\\s+)?цена\\s*:.*[0-9].*"))
                 price = true;
             if (rarity.isEmpty() && line.startsWith("[") && line.endsWith("]"))
-                rarity = Rarity.canonical(line.substring(1, line.length() - 1));
+                rarity = Rarity.inCatalog(line.substring(1, line.length() - 1));
             if (collection.isEmpty()) collection = ItemReader.collectionLabel(line);
         }
         if (collection.isEmpty())
@@ -126,7 +126,7 @@ final class CatalogStatus {
                         remote.has("name") ? plain(string(remote, "name")) : original.name,
                         remote.has("price") ? populated(remote, "price") : original.price,
                         remote.has("rarity")
-                                ? Rarity.canonical(string(remote, "rarity"))
+                                ? Rarity.inCatalog(string(remote, "rarity"))
                                 : original.rarity,
                         string(remote, "collection").isBlank()
                                 ? original.collection
