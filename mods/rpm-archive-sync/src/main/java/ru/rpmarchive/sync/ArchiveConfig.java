@@ -28,7 +28,7 @@ record ArchiveConfig(
                             "mc.rpmserver.com:25565",
                             "fix.rpmserver.ru:25565",
                             "ru.rpmserver.ru:25565"),
-                    URI.create("https://smi-pearl.vercel.app/api/game-items"),
+                    ArchiveCredentials.OFFICIAL_API,
                     "",
                     org.lwjgl.glfw.GLFW.GLFW_KEY_COMMA,
                     UiPreferences.DEFAULT);
@@ -46,7 +46,7 @@ record ArchiveConfig(
         servers = java.util.List.copyOf(unique);
         if (servers.size() > 16 || (enabled && servers.isEmpty()))
             throw new IllegalArgumentException("Укажите от 1 до 16 серверов для сбора");
-        if (!token.isEmpty() && !token.matches("[!-~]{32,256}"))
+        if (!token.isEmpty() && !ArchiveCredentials.valid(token))
             throw new IllegalArgumentException("Токен: 32–256 символов ASCII без пробелов");
         if (!"https".equalsIgnoreCase(endpoint.getScheme())
                 || endpoint.getHost() == null
@@ -55,6 +55,11 @@ record ArchiveConfig(
                 || endpoint.getRawFragment() != null
                 || !"/api/game-items".equals(endpoint.getRawPath()))
             throw new IllegalArgumentException("Проверьте HTTPS-адрес API");
+    }
+
+    @Override
+    public String toString() {
+        return "ArchiveConfig[enabled=" + enabled + ", serverCount=" + servers.size() + "]";
     }
 
     static ArchiveConfig load(Path path) throws IOException {

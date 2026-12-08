@@ -24,6 +24,8 @@ public final class ArchiveSyncClient implements ClientModInitializer {
     private static volatile ArchiveStore store;
     private static volatile ArchiveApi api;
     private static volatile CatalogStatus catalog;
+    private static volatile String localDefaultToken = "";
+    private static volatile String tokenState = "";
     private static volatile String configuration = "Чтение настроек…";
     private static volatile String server = "";
     private static volatile boolean allowed;
@@ -47,6 +49,12 @@ public final class ArchiveSyncClient implements ClientModInitializer {
                         configuration = "Ошибка чтения настроек";
                         LOG.warn("Cannot load RPM Archive Sync configuration");
                     }
+                    try {
+                        localDefaultToken = ArchiveCredentials.loadDefault(loader.getConfigDir());
+                    } catch (IOException | RuntimeException ex) {
+                        tokenState = "Проверьте формат локального файла токена";
+                        LOG.warn("Cannot load local RPM Archive Sync token file");
+                    }
                     CatalogStatus metadata = new CatalogStatus();
                     ArchiveConfig next = loaded;
                     MinecraftClient client = MinecraftClient.getInstance();
@@ -64,6 +72,18 @@ public final class ArchiveSyncClient implements ClientModInitializer {
 
     static ArchiveConfig settings() {
         return config;
+    }
+
+    static String uploadToken() {
+        return ArchiveCredentials.forUpload(config, localDefaultToken);
+    }
+
+    static String credentialsStatus() {
+        if (!ArchiveCredentials.OFFICIAL_API.equals(config.endpoint())) {
+            return "Сетевой доступ разрешён только к официальному API RPM";
+        }
+        if (!uploadToken().isEmpty()) return "Токен задан";
+        return tokenState.isEmpty() ? "Токен отсутствует" : tokenState;
     }
 
     static ArchiveStore store() {

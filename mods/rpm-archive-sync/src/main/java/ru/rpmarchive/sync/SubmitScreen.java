@@ -23,8 +23,9 @@ final class SubmitScreen extends ArchiveScreen {
 
     private void send() {
         var api = ArchiveSyncClient.api();
-        var settings = ArchiveSyncClient.settings();
-        if (api != null && api.submit(selection, settings.token(), ArchiveSyncClient::allowed)) {
+        if (api != null
+                && api.submit(
+                        selection, ArchiveSyncClient.uploadToken(), ArchiveSyncClient::allowed)) {
             close();
             if (parent instanceof DashboardScreen dashboard) dashboard.showQueue();
         } else notice = "Проверьте токен и текущее подключение";

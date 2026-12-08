@@ -58,6 +58,7 @@ final class ArchiveApi implements AutoCloseable {
                     });
     private final ArchiveStore store;
     private final URI endpoint;
+    private final boolean officialEndpoint;
     private final CatalogStatus catalog;
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private volatile Progress progress = new Progress(false, "Отправка ещё не запускалась", 0, 0);
@@ -68,9 +69,18 @@ final class ArchiveApi implements AutoCloseable {
     private HttpClient http;
 
     ArchiveApi(ArchiveStore store, URI endpoint, CatalogStatus catalog) {
+        this(store, endpoint, catalog, ArchiveCredentials.OFFICIAL_API.equals(endpoint));
+    }
+
+    ArchiveApi(ArchiveStore store, URI endpoint, CatalogStatus catalog, boolean officialEndpoint) {
         this.store = store;
         this.endpoint = endpoint;
         this.catalog = catalog;
+        this.officialEndpoint = officialEndpoint;
+        if (!officialEndpoint) {
+            availability = "Доступ разрешён только к официальному API RPM";
+            diagnostics = new Diagnostics(0, 0, availability);
+        }
     }
 
     Progress progress() {
@@ -106,7 +116,7 @@ final class ArchiveApi implements AutoCloseable {
     }
 
     boolean check() {
-        return run(() -> fetchCatalog());
+        return officialEndpoint && run(() -> fetchCatalog());
     }
 
     private HttpClient http() {
@@ -152,10 +162,11 @@ final class ArchiveApi implements AutoCloseable {
     }
 
     synchronized boolean submit(Submission selection, String token, BooleanSupplier canSend) {
-        if (closed
+        if (!officialEndpoint
+                || closed
                 || occupied
                 || selection.rows.isEmpty()
-                || token.isEmpty()
+                || !ArchiveCredentials.valid(token)
                 || !canSend.getAsBoolean()) return false;
         cancelled.set(false);
         progress = new Progress(true, "Подготовка", 0, selection.rows.size());

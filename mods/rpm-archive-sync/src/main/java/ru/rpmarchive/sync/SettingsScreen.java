@@ -81,7 +81,7 @@ final class SettingsScreen extends ArchiveScreen {
                     });
             var field =
                     field(
-                            initial.token().isEmpty()
+                            ArchiveSyncClient.uploadToken().isEmpty()
                                     ? "Токен RPM_ARCHIVE_TOKEN"
                                     : "Новый токен (необязательно)",
                             token,
@@ -318,7 +318,7 @@ final class SettingsScreen extends ArchiveScreen {
         if (section == 0)
             line(
                     ctx,
-                    "Токен хранится в настройках игры. Сбор доступен на разрешённых серверах.",
+                    "Токен используется при ручной отправке в официальный API RPM.",
                     10,
                     118,
                     width - 20,

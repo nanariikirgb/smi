@@ -204,10 +204,15 @@ final class DashboardScreen extends ArchiveScreen {
                     130,
                     () -> {
                         var api = ArchiveSyncClient.api();
-                        notice =
-                                api != null && api.check()
-                                        ? "Проверяем публичный каталог…"
-                                        : "Подождите завершения запроса";
+                        if (!ArchiveCredentials.OFFICIAL_API.equals(
+                                ArchiveSyncClient.settings().endpoint())) {
+                            notice = ArchiveSyncClient.credentialsStatus();
+                        } else {
+                            notice =
+                                    api != null && api.check()
+                                            ? "Проверяем публичный каталог…"
+                                            : "Подождите завершения запроса";
+                        }
                     });
             button(
                     "Скопировать диагностику",
@@ -494,8 +499,8 @@ final class DashboardScreen extends ArchiveScreen {
             notice = "Войдите на разрешённый сервер";
             return;
         }
-        if (ArchiveSyncClient.settings().token().isEmpty()) {
-            notice = "Укажите токен в настройках";
+        if (ArchiveSyncClient.uploadToken().isEmpty()) {
+            notice = ArchiveSyncClient.credentialsStatus();
             return;
         }
         var rows =
@@ -600,11 +605,7 @@ final class DashboardScreen extends ArchiveScreen {
                         + version(loader, "minecraft")
                         + " · Fabric Loader "
                         + version(loader, "fabricloader"),
-                ArchiveSyncClient.configuration()
-                        + " · токен "
-                        + (ArchiveSyncClient.settings().token().isEmpty()
-                                ? "отсутствует"
-                                : "задан"),
+                ArchiveSyncClient.configuration() + " · " + ArchiveSyncClient.credentialsStatus(),
                 api == null ? "Публичный каталог ещё не проверялся" : api.availability(),
                 d.status(),
                 view().status(),

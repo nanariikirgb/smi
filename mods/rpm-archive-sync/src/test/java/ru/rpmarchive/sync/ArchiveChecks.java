@@ -3,6 +3,7 @@ package ru.rpmarchive.sync;
 import com.google.gson.*;
 import com.sun.net.httpserver.HttpServer;
 
+import java.io.IOException;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -13,6 +14,7 @@ import java.util.function.BooleanSupplier;
 public final class ArchiveChecks {
     public static void main(String[] args) throws Exception {
         configAndParsing();
+        localCredentials();
         nbtDisplay();
         migrationAndTransfer();
         protocol();
@@ -70,6 +72,46 @@ public final class ArchiveChecks {
         assert literal.invoke(
                         null, "{\"text\":\"Цена\",\"clickEvent\":{\"value\":\"ignored\"}}", false)
                 .equals("");
+    }
+
+    private static void localCredentials() throws Exception {
+        Path directory = Files.createTempDirectory("rpm-credentials");
+        Path file = directory.resolve(ArchiveCredentials.LOCAL_FILE);
+        String fallback = "local-default-token-".repeat(2);
+        assert ArchiveCredentials.loadDefault(directory).isEmpty();
+        Files.writeString(file, fallback + System.lineSeparator());
+        assert ArchiveCredentials.loadDefault(directory).equals(fallback);
+        assert ArchiveCredentials.forUpload(ArchiveConfig.DEFAULT, fallback).equals(fallback);
+        var defaults = ArchiveConfig.DEFAULT;
+        String custom = "configured".repeat(4);
+        var configured =
+                new ArchiveConfig(
+                        false,
+                        defaults.servers(),
+                        defaults.endpoint(),
+                        custom,
+                        defaults.menuKey(),
+                        defaults.ui());
+        assert ArchiveCredentials.forUpload(configured, fallback).equals(custom);
+        assert !configured.toString().contains(custom);
+        var other =
+                new ArchiveConfig(
+                        false,
+                        defaults.servers(),
+                        URI.create("https://smi-pearl.vercel.app.example.org/api/game-items"),
+                        custom,
+                        defaults.menuKey(),
+                        defaults.ui());
+        assert ArchiveCredentials.forUpload(other, fallback).isEmpty();
+        for (String invalid : List.of("invalid", fallback + "\n" + fallback, "a".repeat(1025))) {
+            Files.writeString(file, invalid);
+            try {
+                ArchiveCredentials.loadDefault(directory);
+                throw new AssertionError("Invalid token file accepted");
+            } catch (IOException expected) {
+                assert !expected.getMessage().contains(fallback);
+            }
+        }
     }
 
     private static void nbtDisplay() {
@@ -208,12 +250,26 @@ public final class ArchiveChecks {
         var posted = new AtomicInteger();
         var code = new AtomicInteger(503);
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/api/catalog", ex -> reply(ex, 200, "{\"items\":{}}"));
+        var redirected = new AtomicInteger();
+        server.createContext(
+                "/untrusted",
+                ex -> {
+                    redirected.incrementAndGet();
+                    reply(ex, 200, "{}");
+                });
+        server.createContext(
+                "/api/catalog",
+                ex -> {
+                    assert ex.getRequestHeaders().getFirst("Authorization") == null;
+                    reply(ex, 200, "{\"items\":{}}");
+                });
         server.createContext(
                 "/api/game-items",
                 ex -> {
                     int attempt = count.incrementAndGet();
                     assert "manual".equals(ex.getRequestHeaders().getFirst("X-RPM-Submission"));
+                    assert ("Bearer " + "test-token".repeat(4))
+                            .equals(ex.getRequestHeaders().getFirst("Authorization"));
                     var request =
                             JsonParser.parseString(
                                     new String(
@@ -226,7 +282,10 @@ public final class ArchiveChecks {
                             .has("price");
                     posted.incrementAndGet();
                     if (code.get() == 503 && attempt == 1) reply(ex, 503, "{}");
-                    else if (code.get() == 401 || code.get() == 409) reply(ex, code.get(), "{}");
+                    else if (code.get() == 307) {
+                        ex.getResponseHeaders().set("Location", "/untrusted");
+                        reply(ex, 307, "{}");
+                    } else if (code.get() == 401 || code.get() == 409) reply(ex, code.get(), "{}");
                     else if (code.get() == 429 && attempt == 5) {
                         ex.getResponseHeaders().set("Retry-After", "1");
                         reply(ex, 429, "{}");
@@ -241,14 +300,18 @@ public final class ArchiveChecks {
                 URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/api/game-items");
         var config = ArchiveConfig.DEFAULT;
         try (var store = new ArchiveStore(Files.createTempDirectory("rpm-http"), config);
-                var api = new ArchiveApi(store, endpoint, new CatalogStatus())) {
+                var api = new ArchiveApi(store, endpoint, new CatalogStatus(), true);
+                var untrusted = new ArchiveApi(store, endpoint, new CatalogStatus())) {
             until(() -> store.view().ready());
             String host = config.servers().get(0);
             store.offer(host, item(48, "Новый образец", 500L));
             until(() -> store.view().items().size() == 1);
             var selection =
                     new ArchiveApi.Submission("Проверка", store.view().items(), Map.of(host, 1));
-            assert api.submit(selection, "test-only", () -> true);
+            assert !untrusted.check();
+            assert !untrusted.submit(selection, "test-token".repeat(4), () -> true);
+            assert count.get() == 0;
+            assert api.submit(selection, "test-token".repeat(4), () -> true);
             until(() -> store.view().history().size() == 1 && !api.progress().busy());
             assert count.get() == 2 && posted.get() == 2 && store.view().items().get(0).done();
             assert store.view().history().get(0).queued() == 1
@@ -259,7 +322,7 @@ public final class ArchiveChecks {
             assert api.submit(
                     new ArchiveApi.Submission(
                             "Проверка", List.of(store.view().items().get(1)), Map.of(host, 1)),
-                    "test-only",
+                    "test-token".repeat(4),
                     () -> true);
             until(() -> store.view().history().size() == 2 && !api.progress().busy());
             assert count.get() == 3
@@ -269,7 +332,7 @@ public final class ArchiveChecks {
             assert api.submit(
                     new ArchiveApi.Submission(
                             "Проверка", List.of(store.view().items().get(1)), Map.of(host, 1)),
-                    "test-only",
+                    "test-token".repeat(4),
                     () -> true);
             until(() -> store.view().history().size() == 3 && !api.progress().busy());
             assert count.get() == 4
@@ -279,10 +342,21 @@ public final class ArchiveChecks {
             assert api.submit(
                     new ArchiveApi.Submission(
                             "Проверка", List.of(store.view().items().get(1)), Map.of(host, 1)),
-                    "test-only",
+                    "test-token".repeat(4),
                     () -> true);
             until(() -> store.view().history().size() == 4 && !api.progress().busy());
             assert count.get() == 6 && store.view().items().get(1).done();
+            code.set(307);
+            store.offer(host, item(50, "Третья модель", 1L));
+            until(() -> store.view().items().size() == 3);
+            assert api.submit(
+                    new ArchiveApi.Submission(
+                            "Проверка", List.of(store.view().items().get(2)), Map.of(host, 1)),
+                    "test-token".repeat(4),
+                    () -> true);
+            until(() -> store.view().history().size() == 5 && !api.progress().busy());
+            assert count.get() == 7 && redirected.get() == 0;
+            assert api.diagnostics().code() == 307 && !store.view().items().get(2).done();
         } finally {
             server.stop(0);
         }
