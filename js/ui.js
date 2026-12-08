@@ -78,7 +78,9 @@ function v2SyncOptionStrip(id){
  }
  for(const b of strip.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.value===select.value));
 }
-function v2SyncFilters(){for(const id of v2FilterIds)v2SyncOptionStrip(id);v2RarityColor($('v2Rarity'))}
+const v2NameButtons=[['v2NameAll',''],['v2NameNo','no'],['v2NameYes','yes']];
+function v2SyncNameButtons(){const selected=$('named').value||'';for(const [id,value] of v2NameButtons)$(id).setAttribute('aria-pressed',String(selected===value))}
+function v2SyncFilters(){for(const id of v2FilterIds)v2SyncOptionStrip(id);v2RarityColor($('v2Rarity'));v2SyncNameButtons()}
 
 function v2NavChoose(cat,kind='',sub=''){
  v2LeaveViews();$('cat').value=cat;updateSub();
@@ -161,7 +163,8 @@ $('v2FilterMode').onclick=()=>{v2Prefs.filterMode=document.body.dataset.filterMo
 $('v2Reset').onclick=()=>{v2LeaveViews();v2ResetFilters();render()};
 for(const id of ['v2Rarity','v2Fill'])$(id).onchange=()=>{page=0;render()};
 $('v2History').onclick=()=>{const next=!v2HistoryOnly;v2LeaveViews();v2HistoryOnly=next;v2ResetFilters();render()};
-$('v2Random').onclick=()=>{const pool=v2Results.filter(x=>!x.hidden&&!x.autoHidden);if(pool.length)detail(pool[Math.floor(Math.random()*pool.length)])};
+for(const [id,value] of v2NameButtons)$(id).onclick=()=>{$('named').value=value;v2SyncNameButtons();page=0;render()};
+v2SyncNameButtons();
 $('v2Top').onclick=()=>window.scrollTo({top:0,behavior:'smooth'});
 $('v2Spin').onclick=()=>{if(v2SpinTimer){clearInterval(v2SpinTimer);v2SpinTimer=null}else v2SpinTimer=setInterval(()=>{if($('model3dDialog').open){viewYaw+=.04;redraw3d()}},60);$('v2Spin').setAttribute('aria-pressed',String(!!v2SpinTimer))};
 $('model3dDialog').addEventListener('close',()=>{clearInterval(v2SpinTimer);v2SpinTimer=null;$('v2Spin').setAttribute('aria-pressed','false')});

@@ -100,7 +100,6 @@
 .v2 .v2-sidebar [data-empty=true][aria-pressed=false]:hover{opacity:1}
 .v2 .v2-sidebar [aria-pressed=true] .v2-nav-count{color:var(--v2-text)}
 .v2 .v2-nav-extra{display:grid;gap:4px;margin-top:14px;padding-top:12px}
-.v2 .v2-shortcut-heading{font-size:10px;letter-spacing:.09em;font-weight:700;margin:0 0 5px 8px;color:var(--v2-muted)}
 .v2 .v2-nav-extra button{display:flex;align-items:center;justify-content:flex-start;gap:9px;font-size:12px;padding:9px 8px;border-radius:8px;text-align:left}
 .v2 .v2-shortcut-icon{width:16px;height:16px;flex:none;color:var(--v2-accent)}
 .v2 .v2-nav-extra button:hover{background:color-mix(in srgb,var(--v2-accent) 8%,var(--v2-panel))}
@@ -241,3 +240,13 @@
 .v2 .edit-history-diff ins{color:#87d8aa;background:#87d8aa12;text-decoration:none;padding:4px;border-radius:5px}
 @media(prefers-reduced-motion:reduce){.v2 #archiveLogo:hover .ui-icon{animation:none}}
 @media(max-width:720px){.v2 .v2-sort-label span{display:none}.v2 .edit-history-diff{grid-template-columns:1fr}.v2 #casesDialog .case-layout{gap:10px}}
+
+/* Compact name-availability filter above the history shortcuts. */
+.v2 .v2-name-filter{margin-top:12px}
+.v2 #v2NameFilterLabel{font-size:11px;font-weight:600;color:var(--v2-muted);margin:0 0 6px 2px}
+.v2 .v2-name-buttons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px;border:1px solid var(--v2-line);border-radius:9px;background:var(--v2-bg)}
+.v2 .v2-name-buttons button{min-width:0;white-space:nowrap;font-size:11px;line-height:1.3;padding:6px 2px;border:1px solid transparent;border-radius:6px;background:transparent}
+.v2 .v2-name-buttons button[aria-pressed=true]{color:var(--v2-text);background:color-mix(in srgb,var(--v2-accent) 20%,var(--v2-panel));border-color:color-mix(in srgb,var(--v2-accent) 45%,var(--v2-line));font-weight:650}
+.v2 .v2-name-buttons button:hover{color:var(--v2-accent)}
+.v2 .v2-name-buttons button:focus-visible{outline:1px solid var(--v2-accent);outline-offset:1px}
+.v2 .v2-nav-extra{margin-top:10px;padding-top:8px}
