@@ -144,3 +144,46 @@
 .v2 #v2RarityBorders{width:18px;height:18px;accent-color:var(--v2-accent)}
 @media(max-width:720px){.v2{--header-offset:116px}.v2[data-compact-header=true]{--header-offset:100px}.v2 header{padding:8px 3%}.v2 .v2-sidebar{max-height:none}.v2 #detail{border-radius:0;padding:16px}.v2 #editorToolbar{top:auto}}
 @media(prefers-reduced-motion:reduce){.v2 header{transition:none}.v2 #detail[open],.v2 #detail::backdrop{animation:none}}
+
+/* Four card treatments. Rarity borders remain a separate opt-in setting. */
+.v2[data-card-style=minimal] .tile{border-radius:10px;background:var(--v2-panel);box-shadow:none}
+.v2[data-card-style=minimal] .tile .preview{background:var(--v2-panel)}
+.v2[data-card-style=gradient] .tile{border-radius:16px}
+.v2[data-card-style=gradient] .tile .preview{background:radial-gradient(ellipse,color-mix(in srgb,var(--v2-accent) 18%,var(--v2-panel)),var(--v2-panel) 80%)}
+.v2[data-card-style=glass] .tile{border-radius:18px;background:linear-gradient(145deg,color-mix(in srgb,var(--v2-accent) 7%,var(--v2-panel)),var(--v2-panel) 64%);box-shadow:inset 0 1px 0 #ffffff10}
+.v2[data-card-style=glass] .tile .preview{background:linear-gradient(145deg,color-mix(in srgb,var(--v2-accent) 15%,var(--v2-panel)),color-mix(in srgb,var(--v2-panel) 80%,var(--v2-bg)))}
+.v2[data-card-style=gaming] .tile{border-radius:7px;background:var(--v2-panel)}
+.v2[data-card-style=gaming] .tile .preview{background:linear-gradient(135deg,color-mix(in srgb,var(--rarity-color,var(--v2-accent)) 13%,var(--v2-panel)),var(--v2-panel) 75%);border-radius:6px 6px 0 0}
+.v2[data-card-style=gaming] .tile .v2-rarity{border-radius:3px;font-weight:700}
+.v2 .v2-style-sample{width:min(220px,100%);margin:0 auto}
+.v2 .v2-style-sample .tile{overflow:hidden;border:1px solid var(--v2-line)}
+.v2 .v2-style-sample .preview{height:90px;display:grid;place-items:center}
+.v2 .v2-style-sample .preview>svg{width:40px;height:40px;color:var(--v2-accent)}
+.v2 .v2-style-sample .meta{padding:10px}
+.v2 .v2-setting-grid input[type=checkbox]{width:18px;height:18px;accent-color:var(--v2-accent)}
+/* Inline SVG navigation; no external fonts or icon requests. */
+.v2 .v2-category,.v2 .v2-nav-child{justify-content:flex-start;gap:8px}
+.v2 .v2-category-icon{display:inline-flex;flex:none;width:17px;height:17px;color:var(--v2-muted)}
+.v2 .v2-category-icon svg{width:100%;height:100%}
+.v2 .v2-nav-child .v2-category-icon{width:14px;height:14px}
+.v2 .v2-nav-leaf .v2-category-icon{width:12px;height:12px}
+.v2 .v2-nav-count{margin-left:auto}
+.v2 .v2-sidebar [aria-pressed=true] .v2-category-icon{color:var(--v2-accent)}
+/* Low-cost button feedback and soft glow. */
+.v2 button:not(:disabled){transition:background .15s,border-color .15s,color .15s,box-shadow .15s,transform .12s}
+.v2 button:not(:disabled):active{transform:scale(.975)}
+.v2[data-glow=true] .tile:hover{box-shadow:0 0 14px color-mix(in srgb,var(--v2-accent) 18%,transparent),0 5px 16px #0002}
+.v2[data-glow=true] .v2-sidebar [aria-pressed=true]{box-shadow:inset 2px 0 0 var(--v2-accent),0 0 10px color-mix(in srgb,var(--v2-accent) 9%,transparent)}
+.v2[data-glow=true] #q:focus,.v2[data-glow=true] #v2NavSearch:focus{box-shadow:0 0 10px color-mix(in srgb,var(--v2-accent) 14%,transparent)}
+/* Skeletons are animated only while an on-demand preview is being loaded. */
+.v2 .preview[data-preview-state]{overflow:hidden;isolation:isolate}
+.v2-preview-placeholder{color:var(--v2-muted);opacity:.45;font-size:27px;line-height:1;pointer-events:none}
+.v2 .preview[data-preview-state=pending]::before,.v2 .preview[data-preview-state=loading]::before{content:'';position:absolute;inset:27% 27%;border-radius:13px;background:color-mix(in srgb,var(--v2-muted) 10%,transparent);z-index:-1}
+.v2[data-skeleton=true] .preview[data-preview-state=loading]::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 35%,color-mix(in srgb,var(--v2-accent) 13%,transparent) 50%,transparent 65%);transform:translateX(-100%);animation:v2-shimmer 1.35s ease-in-out infinite;z-index:0}
+.v2 .preview .v2-rarity{z-index:1}
+.v2 .preview[data-preview-state=ready] img{animation:v2-preview-in .18s ease-out}
+.v2 .preview[data-preview-state=failed] .v2-preview-placeholder{opacity:.25}
+@keyframes v2-shimmer{to{transform:translateX(100%)}}
+@keyframes v2-preview-in{from{opacity:0}to{opacity:1}}
+.v2[data-motion=false] button,.v2[data-motion=false] header,.v2[data-motion=false] .tile,.v2[data-motion=false] .preview img,.v2[data-motion=false] .preview::after,.v2[data-motion=false] #detail[open],.v2[data-motion=false] #detail::backdrop{transition:none!important;animation:none!important;transform:none!important}
+@media(prefers-reduced-motion:reduce){.v2 button,.v2 .preview img,.v2 .preview::after{transition:none!important;animation:none!important;transform:none!important}}

@@ -11,7 +11,7 @@ test('release catalog is the primary interface',()=>{
  const scripts=[...html.matchAll(/<script src="((?:js|v2)\/[^"?]+)(?:\?[^"]*)?"><\/script>/g)].map(m=>m[1]);
  assert.equal(scripts.at(-1),'js/main.js');assert.ok(scripts.includes('js/catalog.js'));assert.ok(scripts.includes('js/ui.js'));
  for(const script of scripts)new vm.Script(read(script),{filename:script});
- for(const id of ['v2Categories','v2NavSearch','sidebarToggle','v2PageSize','v2RarityBorders','statsButton','v2History','v2Table','v2Rarity','v2Fill','v2Settings','v2Spin','v2Download','v2FilterMode','v2FilterPanel','v2Options-cat','v2Options-kind','v2Options-sub','v2Options-named','bulkHide','bulkShow'])assert.ok(ids.includes(id),id);
+ for(const id of ['v2Categories','v2NavSearch','sidebarToggle','v2PageSize','v2RarityBorders','v2CardStyle','v2Glow','v2Motion','v2Skeleton','statsButton','v2History','v2Table','v2Rarity','v2Fill','v2Settings','v2Spin','v2Download','v2FilterMode','v2FilterPanel','v2Options-cat','v2Options-kind','v2Options-sub','v2Options-named','bulkHide','bulkShow'])assert.ok(ids.includes(id),id);
  const rarity=html.match(/<select id="suggestRarity">([\s\S]*?)<\/select>/)[1];
  for(const name of ["Common","Uncommon","Epic","Legendary","Ultra","Secret","Limited","Event","Season","RPMPass","Collab","Collection"])assert.ok(rarity.includes('value="'+name+'"'),name);
  for(const name of ['Basic','Rare','Luxury','Elite','Ultimate'])assert.ok(!rarity.includes('value="'+name+'"'),name);
@@ -33,6 +33,22 @@ test('release catalog is the primary interface',()=>{
  assert.equal(elements.get('bulkShow').textContent,'Вернуть (1)');
  assert.equal(vm.runInContext('V2_PAGE_SIZE',context),200);
  assert.equal(document.body.dataset.rarityBorders,'false');
+ assert.equal(document.body.dataset.cardStyle,'gradient');
+ assert.equal(document.body.dataset.glow,'true');
+ assert.equal(document.body.dataset.skeleton,'true');
+ assert.equal(document.body.dataset.motion,'true');
+ for(const style of ['minimal','gradient','glass','gaming']){
+  vm.runInContext('v2Prefs.cardStyle='+JSON.stringify(style)+';v2ApplyPrefs()',context);
+  assert.equal(document.body.dataset.cardStyle,style);
+ }
+ vm.runInContext("v2Prefs.cardStyle='unknown';v2Prefs.glow=false;v2Prefs.motion=false;v2Prefs.skeleton=false;v2ApplyPrefs()",context);
+ assert.equal(document.body.dataset.cardStyle,'gradient');
+ assert.equal(document.body.dataset.glow,'false');assert.equal(document.body.dataset.motion,'false');assert.equal(document.body.dataset.skeleton,'false');
+ assert.match(vm.runInContext("v2CategoryIconMarkup('Одежда')",context),/<path/);
+ assert.equal(vm.runInContext("v2CategoryIconMarkup('unknown')",context),vm.runInContext("v2CategoryIconMarkup('__default')",context));
+ assert.match(read('js/catalog.js'),/previewState='loading'/);
+ assert.match(read('css/catalog.css'),/@keyframes v2-shimmer/);
+
  assert.equal(document.body.dataset.sidebarCollapsed,'false');
  vm.runInContext('v2Prefs.pageSize=400;v2Prefs.rarityBorders=true;v2Prefs.sidebarCollapsed=true;v2ApplyPrefs()',context);
  assert.equal(vm.runInContext('V2_PAGE_SIZE',context),400);assert.equal(document.body.dataset.rarityBorders,'true');assert.equal(document.body.dataset.sidebarCollapsed,'true');
