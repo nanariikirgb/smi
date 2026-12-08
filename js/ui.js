@@ -39,8 +39,8 @@ function v2ValidCardStyle(value){return ['minimal','gradient','glass','gaming'].
 function v2ValidPageSize(n){n=Number(n);return [50,100,200,400].includes(n)?n:200}
 let v2SearchTimer=null;
 function v2ScheduleSearch(value){$('q').value=value;$('v2NavSearch').value=value;page=0;clearTimeout(v2SearchTimer);v2SearchTimer=setTimeout(()=>{v2SearchTimer=null;render()},100)}
-const v2RarityNames=["Common","Uncommon","Epic","Legendary","Ultra","Secret","Limited","Event","Season","RPMPass","Collab","Collection"];
-const v2RarityAliases=Object.freeze({basic:'Common',rare:'Uncommon',luxury:'Legendary',ultimate:'Ultra'});
+const v2RarityNames=["Common","Uncommon","Rare","Epic","Legendary","Ultra","Secret","Limited","Event","Season","RPMPass","Collab","Collection"];
+const v2RarityAliases=Object.freeze({basic:'Common',premium:'Rare',luxury:'Legendary',ultimate:'Ultra'});
 function v2NormalizeRarity(value){
  const raw=String(value??'').replace(/[§&][0-9a-fk-orx]/gi,'').trim().replace(/^\[|\]$/g,'').trim();
  const lower=raw.toLowerCase();

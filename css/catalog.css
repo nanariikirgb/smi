@@ -12,6 +12,8 @@
 .v2 select option[value="Common"]{color:#e1e1e8;background:#191a24}
 .v2 [data-rarity="Uncommon"]{--rarity-bg:#203d30;--rarity-color:#a8e5bc;--rarity-light:#267a42}
 .v2 select option[value="Uncommon"]{color:#a8e5bc;background:#191a24}
+.v2 [data-rarity="Rare"]{--rarity-bg:#293c68;--rarity-color:#8eaaff;--rarity-light:#3156ae}
+.v2 select option[value="Rare"]{color:#8eaaff;background:#191a24}
 .v2 [data-rarity="Epic"]{--rarity-bg:#482c66;--rarity-color:#c99bff;--rarity-light:#7d34b7}
 .v2 select option[value="Epic"]{color:#c99bff;background:#191a24}
 .v2 [data-rarity="Legendary"]{--rarity-bg:#67451e;--rarity-color:#ffaa00;--rarity-light:#935700}

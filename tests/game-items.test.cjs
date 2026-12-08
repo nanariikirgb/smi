@@ -218,6 +218,7 @@ test('game observations and moderation share the existing catalogue and Redis', 
 
   await t.test('new rarity tags are accepted, missing rarity can be filled without overwriting a name or existing rarity', async () => {
     const validator = require('../lib/game-items').validateBatch;
+    for(const [rarity,expected] of [['Rare','Rare'],['Premium','Rare'],['Uncommon','Uncommon']])assert.equal(validator({items:[item(99,{rarity})]})[0].suggestedRarity,expected);
     for (const rarity of ['Ultra','Collab','Collection']) {
       assert.equal(validator({items:[item(99,{name:'',price:null,rarity})]})[0].suggestedRarity,rarity);
     }

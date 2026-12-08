@@ -13,7 +13,7 @@ test('release catalog is the primary interface',()=>{
  for(const script of scripts)new vm.Script(read(script),{filename:script});
  for(const id of ['v2Categories','v2NavSearch','v2NameAll','v2NameNo','v2NameYes','sidebarToggle','v2PageSize','v2RarityBorders','v2CardStyle','v2Glow','v2Motion','v2Skeleton','onlyHidden','v2Sort','v2LogoSound','v2BackgroundGrid','v2Radius','v2Gap','v2ImageScale','v2ShowPrice','v2ShowCategory','v2ShowRarity','statsButton','v2History','v2Table','v2Rarity','v2Settings','v2Spin','v2Download','v2FilterMode','v2FilterPanel','v2Options-cat','v2Options-kind','v2Options-sub','v2Options-named','bulkHide','bulkShow'])assert.ok(ids.includes(id),id);
  const rarity=html.match(/<select id="suggestRarity">([\s\S]*?)<\/select>/)[1];
- for(const name of ["Common","Uncommon","Epic","Legendary","Ultra","Secret","Limited","Event","Season","RPMPass","Collab","Collection"])assert.ok(rarity.includes('value="'+name+'"'),name);
+ for(const name of ["Common","Uncommon","Rare","Epic","Legendary","Ultra","Secret","Limited","Event","Season","RPMPass","Collab","Collection"])assert.ok(rarity.includes('value="'+name+'"'),name);
  for(const name of ['Basic','Rare','Luxury','Elite','Ultimate'])assert.ok(!rarity.includes('value="'+name+'"'),name);
  assert.match(read('scripts/build-previews.mjs'),/join\(out,'v2'\)/);
  const elements=new Map(ids.map(id=>[id,{dataset:{},addEventListener(){},setAttribute(){},classList:{toggle(){},add(){},remove(){}}}]));
@@ -113,8 +113,15 @@ test('release catalog is the primary interface',()=>{
  assert.match(html,/<div class="v2-dependent-filters">/);
  assert.match(read('js/catalog.js'),/kind\.disabled=!kinds\.length/);
  assert.match(read('js/catalog.js'),/sub\.disabled=!c\|\|!values\.length/);
- for(const [input,output] of [['Basic','Common'],['Rare','Uncommon'],['Luxury','Legendary'],['Ultimate','Ultra'],['&cSecret','Secret'],['[RPMPass]','RPMPass'],['Elite','Elite']])assert.equal(vm.runInContext('v2NormalizeRarity('+JSON.stringify(input)+')',context),output);
- assert.equal(vm.runInContext("v2RarityOf({lore:['[Rare]']})",context),'Uncommon');
+ for(const [input,output] of [['Basic','Common'],['Rare','Rare'],['Premium','Rare'],['Uncommon','Uncommon'],['Luxury','Legendary'],['Ultimate','Ultra'],['&cSecret','Secret'],['[RPMPass]','RPMPass'],['Elite','Elite']])assert.equal(vm.runInContext('v2NormalizeRarity('+JSON.stringify(input)+')',context),output);
+ assert.equal(vm.runInContext("v2RarityOf({lore:['[Rare]']})",context),'Rare');
+ assert.equal(vm.runInContext("v2RarityOf({lore:['[Premium]']})",context),'Rare');
+ assert.equal(vm.runInContext("v2RarityOf({lore:['[Uncommon]']})",context),'Uncommon');
+ assert.match(read('css/catalog.css'),/data-rarity="Rare"/);
+ elements.get('v2Rarity').value='Rare';
+ assert.equal(vm.runInContext("v2ExtraFilter({lore:['[Premium]']})",context),true);
+ assert.equal(vm.runInContext("v2ExtraFilter({lore:['[Uncommon]']})",context),false);
+ elements.get('v2Rarity').value='';
  assert.equal(vm.runInContext("v2Near('рюкзак','рюкзк')",context),true);
  assert.equal(vm.runInContext("v2Near('куртка','телефон')",context),false);
  for(const id of ['v2History','v2Table','v2Settings','v2SelectResults','v2List','v2Grid','v2FilterMode','v2SaveTable','sidebarToggle'])assert.equal(typeof elements.get(id).onclick,'function',id);

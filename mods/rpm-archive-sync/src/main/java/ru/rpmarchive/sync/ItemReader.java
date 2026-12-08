@@ -80,7 +80,8 @@ final class ItemReader {
             }
             if (line.startsWith("[") && line.endsWith("]") && line.length() > 2) {
                 String label = line.substring(1, line.length()-1);
-                if (RARITIES.contains(label)) rarity = label;
+                if (label.equals("Premium")) rarity = "Rare";
+                else if (RARITIES.contains(label)) rarity = label;
             }
         }
         if (name.isEmpty() && price == null && collection.isEmpty() && rarity.isEmpty()) return null;
