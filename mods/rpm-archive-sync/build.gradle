@@ -2,7 +2,7 @@ plugins {
     id 'fabric-loom' version '1.6.12'
 }
 
-version = '1.4.1'
+version = '2.0.0'
 group = 'ru.rpmarchive.sync'
 
 repositories { maven { url = 'https://maven.terraformersmc.com/releases/' } }
@@ -30,6 +30,13 @@ processResources {
     }
 }
 
+processResources {
+    from("../../data") {
+        include "custom-items.json", "catalog-extra.json"
+        into "rpm-catalog"
+    }
+}
+
 tasks.withType(AbstractArchiveTask).configureEach {
     preserveFileTimestamps = false
     reproducibleFileOrder = true
@@ -40,3 +47,16 @@ tasks.wrapper {
     distributionType = Wrapper.DistributionType.BIN
     distributionSha256Sum = '544c35d6bd849ae8a5ed0bcea39ba677dc40f49df7d1835561582da2009b961d'
 }
+
+tasks.register('verifyArchive', JavaExec) {
+    group = 'verification'
+    description = 'Checks parsing, migration, persistence, transfer and the HTTP protocol locally.'
+    dependsOn testClasses
+    classpath = sourceSets.test.output + sourceSets.test.compileClasspath
+    mainClass = 'ru.rpmarchive.sync.ArchiveChecks'
+    enableAssertions = true
+}
+
+tasks.check.dependsOn verifyArchive
+
+tasks.test.enabled = false // Verification uses the standalone verifyArchive harness.
