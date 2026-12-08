@@ -49,17 +49,17 @@ function v2NormalizeRarity(value){
 function v2RarityOf(x){return v2NormalizeRarity(x.lore.find(l=>/^\s*\[[^\]]+\]\s*$/.test(l))||'')}
 function v2RarityColor(select){select.dataset.rarity=v2NormalizeRarity(select.value)}
 function v2ExtraFilter(x){
- const r=$('v2Rarity').value,f=$('v2Fill').value;
- return (!r||(r==='__none'?!v2RarityOf(x):v2RarityOf(x)===r))&&(!f||(f==='price'?!x.lore.some(l=>/^(стандартная )?цена\s*:/i.test(l)):!(x.collections||[]).length));
+ const r=$('v2Rarity').value;
+ return !r||(r==='__none'?!v2RarityOf(x):v2RarityOf(x)===r);
 }
 function v2Norm(s){return String(s||'').toLowerCase().replace(/ё/g,'е').trim()}
 function v2Near(a,b){if(a.length<4||Math.abs(a.length-b.length)>1)return false;if(a===b)return true;let i=0,j=0,err=0;while(i<a.length&&j<b.length){if(a[i]===b[j]){i++;j++;continue}if(++err>1)return false;if(a.length>=b.length)i++;if(b.length>=a.length)j++}return err+(a.length-i)+(b.length-j)<=1}
 function v2Matches(x,q){if(!q)return true;const hay=v2Norm([x.name,x.key,x.model,...x.ids,...x.aliases,...(x.collections||[]),x.sub].join(' '));return v2Norm(q).split(/\s+/).every(w=>hay.includes(w)||hay.split(/[^\p{L}\p{N}]+/u).some(word=>v2Near(w,word)))}
 function v2Remember(x){if(x.hidden||x.autoHidden)return;v2HistoryKeys=[x.key,...v2HistoryKeys.filter(k=>k!==x.key)].slice(0,100);v2Write('history',v2HistoryKeys)}
-function v2ResetFilters(){for(const id of ['q','cat','kind','sub','named','v2Rarity','v2Fill'])$(id).value='';updateSub();page=0}
+function v2ResetFilters(){for(const id of ['q','cat','kind','sub','named','v2Rarity'])$(id).value='';updateSub();page=0}
 function v2LeaveViews(){recentOnly=false;v2HistoryOnly=false;$('recentButton').setAttribute('aria-pressed','false');$('v2History').setAttribute('aria-pressed','false')}
-const v2FilterIds=['cat','kind','sub','named','v2Rarity','v2Fill'];
-const v2FilterEmpty={cat:'Все',kind:'Все разделы',sub:'Все подкатегории',named:'Все',v2Rarity:'Все',v2Fill:'Все'};
+const v2FilterIds=['cat','kind','sub','named','v2Rarity'];
+const v2FilterEmpty={cat:'Все',kind:'Все разделы',sub:'Все подкатегории',named:'Все',v2Rarity:'Все'};
 const v2FilterPlaceholder={kind:'Выберите одежду',sub:'Выберите категорию'};
 function v2SyncOptionStrip(id){
  const select=$(id),strip=$('v2Options-'+id);
@@ -72,7 +72,7 @@ function v2SyncOptionStrip(id){
   for(const option of options){
    const b=el('button','v2-filter-option',option.value?option.textContent:v2FilterEmpty[id]);b.type='button';b.dataset.value=option.value;
    if(id==='v2Rarity')b.dataset.rarity=option.value;
-   b.onclick=()=>{if(select.disabled)return;select.value=option.value;select.dispatchEvent(new Event(id==='v2Rarity'||id==='v2Fill'?'change':'input',{bubbles:true}))};
+   b.onclick=()=>{if(select.disabled)return;select.value=option.value;select.dispatchEvent(new Event(id==='v2Rarity'?'change':'input',{bubbles:true}))};
    strip.append(b);
   }
  }
@@ -139,8 +139,7 @@ function v2RefreshNav(rows,matching){
  v2SyncFilters();
  v2RenderSidebar(rows,matching);
  $('recentButton').setAttribute('aria-pressed',String(recentOnly));
- $('v2History').setAttribute('aria-pressed',String(v2HistoryOnly));const chips=$('v2Chips');chips.replaceChildren();
- for(const id of ['q','cat','kind','sub','named','v2Rarity','v2Fill']){const field=$(id);if(!field.value)continue;const label=field.tagName==='SELECT'?field.selectedOptions[0]?.textContent:field.value;const b=el('button','v2-chip',label+' ×');b.type='button';b.onclick=()=>{field.value='';if(id==='cat'||id==='kind')updateSub(id==='kind');page=0;render()};chips.append(b)}
+ $('v2History').setAttribute('aria-pressed',String(v2HistoryOnly));
 }
 function v2RangeSelect(x,checked){const prev=v2Anchor;v2Anchor=x.key;const shift=v2Shift;v2Shift=false;if(!shift||!prev)return false;const a=v2Results.findIndex(y=>y.key===prev),b=v2Results.findIndex(y=>y.key===x.key);if(a<0||b<0)return false;for(const y of v2Results.slice(Math.min(a,b),Math.max(a,b)+1)){if(checked){if(selectedKeys.size>=50)break;selectedKeys.add(y.key)}else selectedKeys.delete(y.key)}return true}
 function v2SelectFound(){if(!editorMode||editBusy)return;for(const x of v2Results){if(selectedKeys.size>=50)break;selectedKeys.add(x.key)}refreshSelection();render();editorMsg('editorStatus','Выбрано '+selectedKeys.size+' из '+v2Results.length+' найденных (лимит 50).')}
@@ -155,13 +154,13 @@ for(const [id,key] of [['v2Glow','glow'],['v2Motion','motion'],['v2Skeleton','sk
 for(const [id,key] of [['v2Radius','radius'],['v2Gap','gap'],['v2ImageScale','imageScale']])$(id).oninput=()=>{v2Prefs[key]=Number($(id).value);v2ApplyPrefs()};
 $('v2Sort').onchange=()=>{v2Prefs.sort=$('v2Sort').value;v2ApplyPrefs();page=0;render()};
 $('sidebarToggle').onclick=()=>{v2Prefs.sidebarCollapsed=!v2Prefs.sidebarCollapsed;v2ApplyPrefs()};
-let v2HeaderCompact=false,v2ScrollFrame=false;
-window.addEventListener?.('scroll',()=>{if(v2ScrollFrame)return;v2ScrollFrame=true;requestAnimationFrame(()=>{v2ScrollFrame=false;const y=window.scrollY;v2UpdateProgress();if((!v2HeaderCompact&&y>100)||(v2HeaderCompact&&y<40)){v2HeaderCompact=!v2HeaderCompact;document.body.dataset.compactHeader=String(v2HeaderCompact)}})},{passive:true});
+let v2ScrollFrame=false;
+window.addEventListener?.('scroll',()=>{if(v2ScrollFrame)return;v2ScrollFrame=true;requestAnimationFrame(()=>{v2ScrollFrame=false;v2UpdateProgress();})},{passive:true});
 $('detail').addEventListener('click',e=>{if(e.target!==$('detail'))return;const r=$('detail').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)$('detail').close()});
 $('v2Grid').onclick=()=>{v2Prefs.view='grid';v2ApplyPrefs()};$('v2List').onclick=()=>{v2Prefs.view='list';v2ApplyPrefs()};
 $('v2FilterMode').onclick=()=>{v2Prefs.filterMode=document.body.dataset.filterMode==='buttons'?'select':'buttons';v2ApplyPrefs();v2SyncFilters()};
 $('v2Reset').onclick=()=>{v2LeaveViews();v2ResetFilters();render()};
-for(const id of ['v2Rarity','v2Fill'])$(id).onchange=()=>{page=0;render()};
+for(const id of ['v2Rarity'])$(id).onchange=()=>{page=0;render()};
 $('v2History').onclick=()=>{const next=!v2HistoryOnly;v2LeaveViews();v2HistoryOnly=next;v2ResetFilters();render()};
 for(const [id,value] of v2NameButtons)$(id).onclick=()=>{$('named').value=value;v2SyncNameButtons();page=0;render()};
 v2SyncNameButtons();

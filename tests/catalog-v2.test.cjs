@@ -11,7 +11,7 @@ test('release catalog is the primary interface',()=>{
  const scripts=[...html.matchAll(/<script src="((?:js|v2)\/[^"?]+)(?:\?[^"]*)?"><\/script>/g)].map(m=>m[1]);
  assert.equal(scripts.at(-1),'js/main.js');assert.ok(scripts.includes('js/catalog.js'));assert.ok(scripts.includes('js/ui.js'));
  for(const script of scripts)new vm.Script(read(script),{filename:script});
- for(const id of ['v2Categories','v2NavSearch','v2NameAll','v2NameNo','v2NameYes','sidebarToggle','v2PageSize','v2RarityBorders','v2CardStyle','v2Glow','v2Motion','v2Skeleton','onlyHidden','v2Sort','v2LogoSound','v2BackgroundGrid','v2Radius','v2Gap','v2ImageScale','v2ShowPrice','v2ShowCategory','v2ShowRarity','statsButton','v2History','v2Table','v2Rarity','v2Fill','v2Settings','v2Spin','v2Download','v2FilterMode','v2FilterPanel','v2Options-cat','v2Options-kind','v2Options-sub','v2Options-named','bulkHide','bulkShow'])assert.ok(ids.includes(id),id);
+ for(const id of ['v2Categories','v2NavSearch','v2NameAll','v2NameNo','v2NameYes','sidebarToggle','v2PageSize','v2RarityBorders','v2CardStyle','v2Glow','v2Motion','v2Skeleton','onlyHidden','v2Sort','v2LogoSound','v2BackgroundGrid','v2Radius','v2Gap','v2ImageScale','v2ShowPrice','v2ShowCategory','v2ShowRarity','statsButton','v2History','v2Table','v2Rarity','v2Settings','v2Spin','v2Download','v2FilterMode','v2FilterPanel','v2Options-cat','v2Options-kind','v2Options-sub','v2Options-named','bulkHide','bulkShow'])assert.ok(ids.includes(id),id);
  const rarity=html.match(/<select id="suggestRarity">([\s\S]*?)<\/select>/)[1];
  for(const name of ["Common","Uncommon","Epic","Legendary","Ultra","Secret","Limited","Event","Season","RPMPass","Collab","Collection"])assert.ok(rarity.includes('value="'+name+'"'),name);
  for(const name of ['Basic','Rare','Luxury','Elite','Ultimate'])assert.ok(!rarity.includes('value="'+name+'"'),name);
@@ -83,6 +83,18 @@ test('release catalog is the primary interface',()=>{
  assert.match(read('js/catalog.js'),/new IntersectionObserver/);
  assert.equal(typeof elements.get('v2NavSearch').oninput,'function');
  assert.doesNotMatch(html,/id="v2Random"|БЫСТРЫЙ ДОСТУП/);
+ assert.doesNotMatch(html,/v2Fill|v2Chips|Заполненность/);
+ assert.doesNotMatch(read('js/ui.js'),/v2Fill|v2Chips|compactHeader/);
+ assert.doesNotMatch(read('css/catalog.css'),/data-compact-header/);
+ vm.runInContext('page=0;v2UpdatePagination(1)',context);
+ for(const id of ['catalogPagerTop','catalogPagerBottom'])assert.equal(elements.get(id).hidden,true);
+ for(const id of ['page','pageTop','prev','prevTop','next','nextTop'])assert.equal(elements.get(id).disabled,true);
+ vm.runInContext('page=0;v2UpdatePagination(3)',context);
+ for(const id of ['catalogPagerTop','catalogPagerBottom'])assert.equal(elements.get(id).hidden,false);
+ for(const id of ['page','pageTop','next','nextTop'])assert.equal(elements.get(id).disabled,false);
+ vm.runInContext('page=2;v2UpdatePagination(3)',context);
+ assert.equal(elements.get('prev').disabled,false);assert.equal(elements.get('next').disabled,true);
+ vm.runInContext('page=0',context);
  assert.doesNotMatch(read('js/ui.js'),/v2Random/);
  assert.match(html,/id="v2NameFilterLabel">С названием<\/p>/);
  for(const id of ['v2NameAll','v2NameNo','v2NameYes'])assert.equal(typeof elements.get(id).onclick,'function',id);
