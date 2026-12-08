@@ -10,6 +10,18 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { promisify } = require('node:util');
 
 const exec = promisify(execFile);
+// Keep integration scenarios independent of frequently updated production resource packs.
+// Only metadata and model index are fixtures; the real API, Redis, validation and moderation run unchanged.
+function fixture(modulePath, exports) {
+  const filename = require.resolve(modulePath);
+  require.cache[filename] = {id:filename,filename,loaded:true,exports};
+}
+fixture('../lib/game-model-index.json', {paper:[1,2,4,6,99],golden_chestplate:[633],emerald:[10],sugar:[80]});
+fixture('../data/custom-items.json', {items:[
+  {material:'GOLDEN_CHESTPLATE',customModelData:633,name:'Куртка',price:125000,rarity:'Event'},
+  {material:'SUGAR',customModelData:80,name:'Фигурка'}
+]});
+fixture('../data/catalog-extra.json', {'vehicle-stats':[{item:'minecraft:emerald',cmd:10,name:'Автомобиль',price:50000,rarity:'Rare'}],rewards:{}});
 const ingest = require('../api/game-items');
 const admin = require('../api/admin');
 const publicCatalog = require('../api/catalog');

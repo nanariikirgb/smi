@@ -11,7 +11,7 @@ test('release catalog is the primary interface',()=>{
  const scripts=[...html.matchAll(/<script src="((?:js|v2)\/[^"?]+)(?:\?[^"]*)?"><\/script>/g)].map(m=>m[1]);
  assert.equal(scripts.at(-1),'js/main.js');assert.ok(scripts.includes('js/catalog.js'));assert.ok(scripts.includes('js/ui.js'));
  for(const script of scripts)new vm.Script(read(script),{filename:script});
- for(const id of ['v2Categories','v2NavSearch','sidebarToggle','v2PageSize','v2RarityBorders','v2CardStyle','v2Glow','v2Motion','v2Skeleton','onlyHidden','v2Sort','v2Commands','v2CommandDialog','v2LogoSound','v2BackgroundGrid','v2Radius','v2Gap','v2ImageScale','v2ShowPrice','v2ShowCategory','v2ShowRarity','statsButton','v2History','v2Table','v2Rarity','v2Fill','v2Settings','v2Spin','v2Download','v2FilterMode','v2FilterPanel','v2Options-cat','v2Options-kind','v2Options-sub','v2Options-named','bulkHide','bulkShow'])assert.ok(ids.includes(id),id);
+ for(const id of ['v2Categories','v2NavSearch','sidebarToggle','v2PageSize','v2RarityBorders','v2CardStyle','v2Glow','v2Motion','v2Skeleton','onlyHidden','v2Sort','v2LogoSound','v2BackgroundGrid','v2Radius','v2Gap','v2ImageScale','v2ShowPrice','v2ShowCategory','v2ShowRarity','statsButton','v2History','v2Table','v2Rarity','v2Fill','v2Settings','v2Spin','v2Download','v2FilterMode','v2FilterPanel','v2Options-cat','v2Options-kind','v2Options-sub','v2Options-named','bulkHide','bulkShow'])assert.ok(ids.includes(id),id);
  const rarity=html.match(/<select id="suggestRarity">([\s\S]*?)<\/select>/)[1];
  for(const name of ["Common","Uncommon","Epic","Legendary","Ultra","Secret","Limited","Event","Season","RPMPass","Collab","Collection"])assert.ok(rarity.includes('value="'+name+'"'),name);
  for(const name of ['Basic','Rare','Luxury','Elite','Ultimate'])assert.ok(!rarity.includes('value="'+name+'"'),name);
@@ -43,7 +43,8 @@ test('release catalog is the primary interface',()=>{
  assert.match(html,/id="caseVisibility"/);
  assert.equal(typeof elements.get('onlyHidden').onchange,'function');
  assert.equal(typeof elements.get('caseVisibility').onclick,'function');
- assert.equal(typeof elements.get('v2Commands').onclick,'function');
+ assert.doesNotMatch(html,/id="(?:v2Commands|v2CommandDialog|v2Similar|v2CopyName)"/);
+ assert.doesNotMatch(read('js/ui.js'),/v2ShowCommands|v2CopyName|v2Similar|Копировать название/);
  vm.runInContext("editorMode=true",context);elements.get('onlyHidden').checked=true;assert.equal(vm.runInContext("visibleItem({hidden:true})",context),true);assert.equal(vm.runInContext("visibleItem({hidden:false})",context),false);elements.get('onlyHidden').checked=false;vm.runInContext("editorMode=false",context);
  for(const style of ['minimal','gradient','glass','gaming']){
   vm.runInContext('v2Prefs.cardStyle='+JSON.stringify(style)+';v2ApplyPrefs()',context);
