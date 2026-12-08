@@ -204,7 +204,7 @@
 .v2[data-theme=cyber]{--v2-bg:#141323;--v2-panel:#252238;--v2-line:#494163;--v2-text:#f7f2ff;--v2-muted:#b6b0cf}
 .v2 .grid{gap:var(--v2-gap,14px)}
 .v2 .grid .tile,.v2 .v2-style-sample .tile{border-radius:var(--v2-radius,16px)}
-.v2 .grid .preview img,.v2 .v2-style-sample .preview>svg{transform:scale(calc(var(--v2-imageScale,100%)/100%));transform-origin:center}
+.v2 .grid .preview img,.v2 .v2-style-sample .preview>svg{transform:scale(var(--v2-imageScale,1));transform-origin:center}
 .v2[data-show-price=false] .grid .card-lore .price,.v2[data-show-price=false] .v2-style-sample .price,.v2[data-show-category=false] .grid .tag,.v2[data-show-category=false] .v2-style-sample .tag,.v2[data-show-rarity=false] .grid .v2-rarity,.v2[data-show-rarity=false] .grid .card-lore .rarity,.v2[data-show-rarity=false] .v2-style-sample .v2-rarity{display:none}
 .v2 .v2-setting-grid input[type=range]{width:100%;accent-color:var(--v2-accent)}
 .v2 .v2-setting-grid output{float:right;color:var(--v2-accent)}

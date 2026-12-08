@@ -44,6 +44,7 @@ test('release catalog is the primary interface',()=>{
  assert.equal(typeof elements.get('onlyHidden').onchange,'function');
  assert.equal(typeof elements.get('caseVisibility').onclick,'function');
  assert.equal(typeof elements.get('v2Commands').onclick,'function');
+ vm.runInContext("editorMode=true",context);elements.get('onlyHidden').checked=true;assert.equal(vm.runInContext("visibleItem({hidden:true})",context),true);assert.equal(vm.runInContext("visibleItem({hidden:false})",context),false);elements.get('onlyHidden').checked=false;vm.runInContext("editorMode=false",context);
  for(const style of ['minimal','gradient','glass','gaming']){
   vm.runInContext('v2Prefs.cardStyle='+JSON.stringify(style)+';v2ApplyPrefs()',context);
   assert.equal(document.body.dataset.cardStyle,style);
