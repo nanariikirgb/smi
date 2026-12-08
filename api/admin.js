@@ -1,6 +1,12 @@
 const m=require('../lib/moderation');
 const discord=require('../lib/discord');
 const gameItems=require('../lib/game-items');
+async function withCurrent(result){
+ const db=await m.community();
+ const rows=result.rows||[result.row];
+ for(const row of rows){if(!row)continue;const entry=db.items[row.key];row.currentCatalog=entry?Object.fromEntries(['name','price','rarity','collection'].filter(k=>Object.hasOwn(entry,k)).map(k=>[k,entry[k]])):null}
+ return result
+}
 module.exports=async function(req,res){
  res.setHeader('Cache-Control','no-store, private');res.setHeader('X-Content-Type-Options','nosniff');
  const fail=(s,error)=>res.status(s).json({error});
@@ -20,7 +26,7 @@ module.exports=async function(req,res){
   if(req.method==='GET'&&action==='game-list'){
    const offset=Math.max(0,Math.floor(Number(req.query.offset)||0));
    if(!Number.isSafeInteger(offset))return fail(400,'Некорректная страница');
-   return res.json(await gameItems.list(offset,req.query.mode));
+   return res.json(await withCurrent(await gameItems.list(offset,req.query.mode,String(req.query.missing||''))));
   }
   if(req.method==='POST'&&action==='game-delete-all'){
    if(!await m.limit('game-delete-all',3,60))return fail(429,'Повторите через минуту');
@@ -54,8 +60,8 @@ module.exports=async function(req,res){
    if(!await m.limit('catalog-edit:'+m.ip(req),30,60))return fail(429,'Слишком много изменений');
    const result=await m.editCatalog(data);const names=Object.create(null);for(const key of Object.keys(result.updated||{})){const value=data.names?.[key];if(typeof value==='string')names[key]=m.clean(value).slice(0,100)}let notification={ok:false};try{const files=await discord.editPreviews(result,names);notification=await discord.send(discord.editLog(result,files,names),{log:true,files})}catch{console.warn('Catalog edit log delivery failed')}return res.json({ok:true,updated:result.updated,logNotified:notification.ok});
   }
-  if(req.method==='GET'&&action==='submission'){const id=req.query.id;if(!m.idOk(id))return fail(400,'Неверный ID');const row=await m.row(id);return row?res.json({row}):fail(404,'Заявка не найдена')}
-  if(req.method==='GET'&&action==='list'){const offset=Math.min(100000,Math.max(0,Math.floor(Number(req.query.offset)||0)));return res.json(await m.list(offset,req.query.mode==='history'?'history':'pending'))}
+  if(req.method==='GET'&&action==='submission'){const id=req.query.id;if(!m.idOk(id))return fail(400,'Неверный ID');const row=await m.row(id);return row?res.json(await withCurrent({row})):fail(404,'Заявка не найдена')}
+  if(req.method==='GET'&&action==='list'){const offset=Math.min(100000,Math.max(0,Math.floor(Number(req.query.offset)||0)));return res.json(await withCurrent(await m.list(offset,req.query.mode==='history'?'history':'pending',String(req.query.missing||''))))}
   if(req.method==='GET'&&action==='preview'){
    const id=req.query.id;if(!m.idOk(id))return fail(400,'Неверный ID');
    const resolved=await m.resolveId(id);const p=await m.redis('GET',m.K('png:'+resolved));if(!p)return fail(404,'Изображение отсутствует');

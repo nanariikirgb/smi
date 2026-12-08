@@ -228,4 +228,24 @@ test('game observations and moderation share the existing catalogue and Redis', 
     assert.equal(revision,1);
   });
 
+  await t.test('case visibility is authenticated, persisted and public without changing case data',async()=>{
+    const id=require('../data/cases.json').find(c=>c.rewards?.length).id;
+    assert.equal((await moderate('case-visibility',{method:'POST',body:{id,hidden:true}})).statusCode,401);
+    assert.equal((await moderate('case-visibility',{method:'POST',cookie,body:{id:'unknown',hidden:true}})).statusCode,400);
+    const hide=await moderate('case-visibility',{method:'POST',cookie,body:{id,hidden:true}});assert.equal(hide.statusCode,200,JSON.stringify(hide.body));
+    assert.ok(hide.body.hiddenCases.includes(id));const publicData=await invoke(publicCatalog,{method:'GET',headers:{}});assert.ok(publicData.body.hiddenCases.includes(id));assert.equal(publicData.body.history,undefined);
+    const show=await moderate('case-visibility',{method:'POST',cookie,body:{id,hidden:false}});assert.equal(show.statusCode,200);assert.ok(!show.body.hiddenCases.includes(id));
+  });
+  await t.test('recent edit history includes values and undo checks revisions',async()=>{
+    const key='paper:1',before=(await live()).items[key];
+    const edit=await moderate('edit-catalog',{method:'POST',cookie,body:{changes:[{key,expected:before.updatedAt,fields:{description:'Undo test'}}]}});assert.equal(edit.statusCode,200,JSON.stringify(edit.body));
+    const hist=await moderate('item-history',{cookie,query:{key}});const event=hist.body.history.at(-1);
+    assert.equal(event.before.description,before.description);assert.equal(event.after.description,'Undo test');
+    const stale=await moderate('edit-catalog',{method:'POST',cookie,body:{changes:[{key,expected:before.updatedAt,undo:true,eventAt:event.at}]}});assert.equal(stale.statusCode,409);
+    const undo=await moderate('edit-catalog',{method:'POST',cookie,body:{changes:[{key,expected:hist.body.current.updatedAt,undo:true,eventAt:event.at}]}});assert.equal(undo.statusCode,200,JSON.stringify(undo.body));assert.equal((await live()).items[key].description,before.description);
+  });
+  await t.test('missing-field filter counts across moderation queue',async()=>{
+    const result=await moderate('game-list',{cookie,query:{mode:'pending',missing:'collection'}});assert.equal(result.statusCode,200,JSON.stringify(result.body));assert.ok(result.body.rows.every(r=>!r.collection));
+  });
+
 });

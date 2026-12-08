@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['index.html', 'js/**', 'css/**', 'v2/**', 'tests/catalog-v2.test.cjs', 'data/**', '!data/community-items.json', 'scripts/build-previews.mjs', 'scripts/export-pack-assets.py', '.github/workflows/catalog-previews.yml']
+    paths: ['index.html', 'js/**', 'css/**', 'v2/**', 'tests/catalog-v2.test.cjs', 'tests/game-items.test.cjs', 'api/**', 'lib/**', 'admin.html', 'data/**', '!data/community-items.json', 'scripts/build-previews.mjs', 'scripts/export-pack-assets.py', '.github/workflows/catalog-previews.yml']
 permissions:
   contents: read
   pages: write
@@ -21,6 +21,8 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/catalog-v2.test.cjs
+      - run: sudo apt-get update -qq && sudo apt-get install -y redis-server
+      - run: node --test tests/game-items.test.cjs
       - uses: actions/cache@v4
         id: previews
         with:
