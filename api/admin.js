@@ -16,6 +16,7 @@ module.exports=async function(req,res){
   if(req.method==='POST'&&req.headers.origin!==(process.env.ADMIN_ORIGIN||'https://smi-pearl.vercel.app'))return fail(403,'Недопустимый источник');
   if(req.method==='POST'&&!String(req.headers['content-type']||'').startsWith('application/json'))return fail(415,'Требуется JSON');
   let data=req.body||{};if(typeof data==='string'){try{data=JSON.parse(data)}catch{return fail(400,'Некорректный JSON')}}
+  if(req.method==='POST'&&(!data||typeof data!=='object'||Array.isArray(data)))return fail(400,'Некорректный JSON');
   if(action==='login'&&req.method==='POST'){
    if(!await m.limit('login:'+m.ip(req),5,600))return fail(429,'Слишком много попыток. Повторите через 10 минут.');
    if(!m.secretOk(data.password))return fail(401,'Неверный пароль');
@@ -85,5 +86,5 @@ module.exports=async function(req,res){
    }finally{await m.unlock(id,token)}
   }
   return fail(405,'Неизвестное действие');
- }catch(e){console.error('Moderation error',e.message);return fail(e.status||500,e.message||'Ошибка сервера')}
+ }catch(e){const status=Number.isInteger(e?.status)&&e.status>=400&&e.status<=599?e.status:500;if(status>=500){console.error('Moderation error',{status,service:['redis','github'].includes(e?.service)?e.service:'internal'});return fail(status,'Ошибка сервера')}return fail(status,e.message||'Ошибка запроса')}
 };

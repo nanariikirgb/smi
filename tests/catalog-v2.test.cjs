@@ -62,7 +62,7 @@ test('release catalog is the primary interface',()=>{
  vm.runInContext('v2Prefs.pageSize=400;v2Prefs.rarityBorders=true;v2Prefs.sidebarCollapsed=true;v2ApplyPrefs()',context);
  assert.equal(vm.runInContext('V2_PAGE_SIZE',context),400);assert.equal(document.body.dataset.rarityBorders,'true');assert.equal(document.body.dataset.sidebarCollapsed,'true');
  assert.equal(vm.runInContext('v2ValidPageSize(900)',context),200);
- assert.equal(vm.runInContext('size',context),48);
+ assert.doesNotMatch(read('js/cache.js')+read('js/main.js')+read('js/developer.js'),/backgroundGeneration|startBackground/);
  assert.match(html,/<div class="v2-sidebar-heading">[\s\S]*?id="statsButton"/);
  assert.doesNotMatch(html,/Игровые модели, названия и характеристики в одном месте/);
  const navData=vm.runInContext("v2NavRows([{cat:'Одежда',kind:'Головные уборы',sub:'Маски'},{cat:'Мебель',sub:'Столы'},{cat:'Граффити',sub:'Теги'},{cat:'Еда и напитки',sub:'Рыба'}])",context);

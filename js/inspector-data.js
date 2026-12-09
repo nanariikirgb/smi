@@ -15,7 +15,7 @@ const InspectorData=(()=>{
   return null;
  }
  function normalizeLore(lines){return array(lines).filter(v=>typeof v==='string').map(v=>field(v)?.[2]??v)}
- function mergeRows(old,next,k){const map=new Map();for(const r of array(next))if(k(r))map.set(k(r),r);for(const r of array(old))if(k(r)&&!map.has(k(r)))map.set(k(r),r);return [...map.values()]}
+ function mergeRows(old,next,k){const map=new Map();for(const r of array(next)){const id=k(r);if(id)map.set(id,r)}for(const r of array(old)){const id=k(r);if(id&&!map.has(id))map.set(id,r)}return [...map.values()]}
  function consensus(rows){
   // Case tier is not item rarity. Only actual item Lore may supply price/rarity.
   const names=new Set(rows.map(r=>plain(r.name)).filter(Boolean));
@@ -28,7 +28,8 @@ const InspectorData=(()=>{
   const common=array(first.lore).filter(l=>plain(l)&&!field(l)&&chosen.every(r=>array(r.lore).some(x=>plain(x)===plain(l))));
   return {name:first.name||name,lore:[...common,...lines],id:chosen.find(r=>typeof r.customItemsId==='string'&&r.customItemsId)?.customItemsId||null};
  }
- function caseMap(pack){const map=new Map();for(const c of array(pack?.crates))for(const row of array(c.rewards)){const k=rewardKey(row);if(!k)continue;if(!map.has(k))map.set(k,[]);map.get(k).push(row)}return map}
+ const caseMaps=new WeakMap();
+ function caseMap(pack){if(caseMaps.has(pack))return caseMaps.get(pack);const map=new Map();for(const c of array(pack?.crates))for(const row of array(c.rewards)){const k=rewardKey(row);if(!k)continue;if(!map.has(k))map.set(k,[]);map.get(k).push(row)}caseMaps.set(pack,map);return map}
  function fillLore(base,added,preferNew=false){
   const primary=normalizeLore(base),secondary=normalizeLore(added),fields=new Set(primary.map(field).filter(Boolean).map(f=>f[0]));
   const replacement=new Map(secondary.map(field).filter(Boolean).map(f=>[f[0],f[2]]));
@@ -40,22 +41,21 @@ const InspectorData=(()=>{
  function mergeCustom(base,pack){
   const fresh=array(pack?.custom?.items).filter(itemKey),old=array(base?.items),freshKeys=new Set(fresh.map(itemKey));
   const rows=mergeRows(old,fresh,r=>itemKey(r)?itemKey(r)+'|'+String(r.id??''):'');
-  const primary=new Map();for(const row of rows)if(!primary.has(itemKey(row)))primary.set(itemKey(row),row);
+  const primary=new Map();for(let i=0;i<rows.length;i++){const k=itemKey(rows[i]);if(!primary.has(k))primary.set(k,i)}
   for(const [k,group] of caseMap(pack)){
    const data=consensus(group);if(!data)continue;
-   const existing=primary.get(k);
+   const i=primary.get(k),existing=rows[i];
    if(existing){
     const same=plain(existing.name)===plain(data.name),freshDirect=freshKeys.has(k);
     // New direct inspector records win. Case-only records can update older base metadata
     // only when the case evidence is unambiguous and the model name is consistent.
     if(!same&&plain(existing.name))continue;
-    const i=rows.indexOf(existing);
     const next={...existing,name:plain(existing.name)?existing.name:data.name,lore:fillLore(existing.lore,data.lore,!freshDirect)};
-    rows[i]=next;primary.set(k,next);
+    rows[i]=next;
    }else{
     const [mat,cmd]=k.split(':');
     const row={id:data.id||'inspector_case_'+mat+'_'+cmd,material:mat.toUpperCase(),customModelData:Number(cmd),name:data.name,lore:normalizeLore(data.lore)};
-    rows.push(row);primary.set(k,row);
+    primary.set(k,rows.length);rows.push(row);
    }
   }
   return {...base,items:rows};

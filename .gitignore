@@ -1,0 +1,14 @@
+# Generated and local files
+node_modules/
+_site/
+.generated-previews/
+.vercel/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+*.log
+*.log.gz
+.DS_Store
+Thumbs.db

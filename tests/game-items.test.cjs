@@ -270,4 +270,12 @@ test('game observations and moderation share the existing catalogue and Redis', 
     assert.equal((await moderate('rarity-repair-preview',{cookie})).statusCode,200);
   });
 
+  await t.test('malformed moderation requests are rejected without touching data',async()=>{
+    const before=await live();
+    assert.equal((await moderate('login',{method:'POST',body:'null'})).statusCode,400);
+    assert.equal((await moderate('edit-catalog',{method:'POST',cookie,body:'[]'})).statusCode,400);
+    assert.equal((await moderate('edit-catalog',{method:'POST',cookie,body:{changes:[]}})).statusCode,400);
+    assert.deepEqual(await live(),before);
+  });
+
 });

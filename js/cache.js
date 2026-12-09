@@ -1,6 +1,6 @@
 const DB_NAME='rpm-smi-catalog-v1';
 const buildMode=['127.0.0.1','localhost'].includes(location.hostname)&&new URLSearchParams(location.search).get('buildPreviews')==='1';let prebuilt=null;
-let dbPromise,storageFailed=false,packInfo=null,packBuffer=null,extraBuffer=null,zipPromise=null,thumbVersion='',backgroundGeneration=0,cacheClearing=false;
+let dbPromise,storageFailed=false,packInfo=null,packBuffer=null,extraBuffer=null,zipPromise=null,thumbVersion='',cacheClearing=false;
 function database(){if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{if(!globalThis.indexedDB){reject(Error('IndexedDB unavailable'));return}const req=indexedDB.open(DB_NAME,1);req.onupgradeneeded=()=>{const db=req.result;for(const store of ['state','thumbs'])if(!db.objectStoreNames.contains(store))db.createObjectStore(store)};req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>db.close();resolve(db)};req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('IndexedDB blocked'))}).catch(e=>{console.warn('Local cache unavailable',e);storageFailed=true;return null});return dbPromise}
 async function dbOp(store,mode,fn){if(cacheClearing)return undefined;const db=await database();if(!db)return undefined;try{return await new Promise((resolve,reject)=>{const tx=db.transaction(store,mode);let req=fn(tx.objectStore(store));tx.oncomplete=()=>resolve(req?.result);tx.onerror=()=>reject(tx.error||req?.error);tx.onabort=()=>reject(tx.error||Error('Cache transaction aborted'))})}catch(e){storageFailed=true;console.warn('Local cache operation failed',e);return undefined}}
 const cacheGet=(store,key)=>dbOp(store,'readonly',s=>s.get(key));
@@ -24,7 +24,9 @@ const inspectorPaths=new Set(['data/custom-items.json','data/catalog-extra.json'
 async function getMetadata(path,fallback){
  if(!inspectorPaths.has(path))return getBaseMetadata(path,fallback);
  if(!inspectorDataPromise)inspectorDataPromise=getBaseMetadata('data/inspector-import.json',null).catch(()=>null);
- const [value,pack]=await Promise.all([getBaseMetadata(path,fallback),inspectorDataPromise]);
+ const pending=inspectorDataPromise;
+ const [value,pack]=await Promise.all([getBaseMetadata(path,fallback),pending]);
+ if(!pack&&inspectorDataPromise===pending)inspectorDataPromise=null;
  return InspectorData.merge(path,value,pack);
 }
 const extraPackPath='data/resourcepack-extra.zip';
@@ -124,9 +126,6 @@ async function initThumbVersion(assemblyData){const hash=await sha256(new TextEn
 let runningRenders=0;const renderQueue=[];
 function scheduleRender(fn,priority){return new Promise((resolve,reject)=>{const job={fn,resolve,reject};if(priority)renderQueue.unshift(job);else renderQueue.push(job);pumpRenders()})}
 function pumpRenders(){while(runningRenders<3&&renderQueue.length){const job=renderQueue.shift();runningRenders++;Promise.resolve().then(job.fn).then(job.resolve,job.reject).finally(()=>{runningRenders--;pumpRenders()})}}
-// Generate previews only for requested cards, not the entire catalog in the background.
-function startBackground(){backgroundGeneration++}
-
 function staticThumbPath(key){return 'data/previews/'+encodeURIComponent(key.replace(':','_'))+'.png'}
 async function loadStaticThumb(key){if(!prebuilt?.keys.has(key))return '';try{const r=await fetch(staticThumbPath(key),{cache:'force-cache'});if(!r.ok)return '';const blob=await r.blob();if(blob.type!=='image/png'||blob.size>500000)return '';return await new Promise((resolve,reject)=>{const f=new FileReader();f.onload=()=>resolve(f.result);f.onerror=reject;f.readAsDataURL(blob)})}catch{return ''}}
 async function thumb(x,priority=true){if(cache.has(x.key))return cache.get(x.key);const version=thumbVersion,key=version+'|'+x.key;const task=(async()=>{const staticImage=await loadStaticThumb(x.key);if(staticImage)return staticImage;const saved=await cacheGet('thumbs',key);if(typeof saved==='string'&&saved.startsWith('data:image/png;base64,'))return saved;return scheduleRender(async()=>{await unpackLazy();const url=await modelPreview(x);if(url&&version===thumbVersion&&!cacheClearing)await cachePut('thumbs',key,url);return url},priority)})().catch(e=>{console.warn(x.key,e);return ''});cache.set(x.key,task);task.then(url=>{if(!url){if(cache.get(x.key)===task)cache.delete(x.key)}while(cache.size>160)cache.delete(cache.keys().next().value)});return task}

@@ -1,4 +1,7 @@
 mods/
 tests/
 .github/
-cloudflare/
+_site/
+.generated-previews/
+node_modules/
+.vercel/
