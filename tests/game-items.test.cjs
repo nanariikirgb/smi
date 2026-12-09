@@ -22,6 +22,7 @@ fixture('../data/custom-items.json', {items:[
   {material:'SUGAR',customModelData:80,name:'Фигурка'}
 ]});
 fixture('../data/catalog-extra.json', {'vehicle-stats':[{item:'minecraft:emerald',cmd:10,name:'Автомобиль',price:50000,rarity:'Rare'}],rewards:{}});
+fixture('../data/inspector-import.json',{schema:1,source:null});
 const ingest = require('../api/game-items');
 const admin = require('../api/admin');
 const publicCatalog = require('../api/catalog');

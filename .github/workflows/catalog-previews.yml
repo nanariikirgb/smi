@@ -27,7 +27,7 @@ jobs:
         id: previews
         with:
           path: .generated-previews
-          key: previews-v2-${{ hashFiles('data/resourcepack.zip', 'data/resourcepack-extra.zip', 'data/vehicle-assemblies.json', 'js/renderer.js', 'js/core.js', 'js/cache.js', 'js/catalog.js', 'scripts/build-previews.mjs') }}
+          key: previews-v2-${{ hashFiles('data/resourcepack.zip', 'data/resourcepack-extra.zip', 'data/vehicle-assemblies.json', 'data/inspector-import.json', 'js/inspector-data.js', 'js/renderer.js', 'js/core.js', 'js/cache.js', 'js/catalog.js', 'scripts/build-previews.mjs') }}
       - if: steps.previews.outputs.cache-hit != 'true'
         run: npm install --no-save --no-package-lock playwright@1.55.0 jszip@3.10.1
       - if: steps.previews.outputs.cache-hit != 'true'

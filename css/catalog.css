@@ -255,3 +255,16 @@
 .v2 #catalogPagerTop[hidden],.v2 #catalogPagerBottom[hidden]{display:none!important}
 
 .v2 #rareRepairDialog{width:min(680px,94vw);max-height:85dvh}.v2 #rareRepairRows{display:grid;gap:6px;max-height:50vh;overflow:auto;margin:12px 0}.v2 .rare-repair-row{display:flex;align-items:center;gap:10px;border:1px solid var(--v2-line);border-radius:9px;padding:10px}.v2 .rare-repair-row input{width:18px;height:18px;flex:none;accent-color:var(--v2-accent)}.v2 .rare-repair-row span{display:grid;gap:4px;overflow-wrap:anywhere}
+
+/* Ultra-only energy frame. Static fallback, motion limited to visible cards. */
+@property --ultra-angle{syntax:"<angle>";initial-value:0deg;inherits:false}
+.v2[data-ultra-frames=true] .tile[data-rarity="Ultra"],.v2[data-ultra-frames=true] #detail[data-rarity="Ultra"]{border-color:#a98be4}
+.v2[data-ultra-frames=true] .tile[data-rarity="Ultra"]{position:relative;isolation:isolate}
+.v2[data-ultra-frames=true] .tile[data-rarity="Ultra"]::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:2px;background:conic-gradient(from var(--ultra-angle,0deg),#7556c6,#d4adff,#8a83fa,#f1ccff,#7556c6);mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude;pointer-events:none;z-index:3}
+.v2[data-ultra-frames=true][data-motion=true] .tile[data-rarity="Ultra"][data-ultra-visible=true]::after,.v2[data-ultra-frames=true][data-motion=true] .tile[data-rarity="Ultra"]:focus-visible::after{animation:ultra-energy 5s linear infinite}
+.v2[data-ultra-frames=true][data-glow=true] .tile[data-rarity="Ultra"]:hover{box-shadow:0 0 16px #b58cff55}
+.v2[data-ultra-frames=true][data-glow=true] #detail[data-rarity="Ultra"]{box-shadow:-5px 0 30px #a98be44d}
+@keyframes ultra-energy{to{--ultra-angle:360deg}}
+@media(prefers-reduced-motion:reduce){.v2 .tile[data-rarity="Ultra"]::after{animation:none!important}}
+
+.v2 .case-tier{display:block;font-size:10px;color:var(--v2-muted);margin:4px 8px}

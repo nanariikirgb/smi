@@ -11,13 +11,21 @@ async function sha256(buffer){if(!globalThis.crypto?.subtle)return null;const ha
 function randomVersion(){return globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random()}
 let communityStale=false,recentOnly=false;
 function recentDate(key){const t=Date.parse(communityItems[key]?.addedAt||'');return Number.isFinite(t)?t:0}
-async function getMetadata(path,fallback){
+async function getBaseMetadata(path,fallback){
  const community=path==='data/community-items.json';
  const project=value=>{if(!community)return value;if(!value?.items||typeof value.items!=='object'||Array.isArray(value.items))throw Error('Некорректная база каталога');const items=value.items;for(const [key,entry] of Object.entries(items)){if(!entry||typeof entry!=='object'||entry.addedAt)continue;let date=null;for(const event of Array.isArray(value.history?.[key])?value.history[key]:[]){if(event?.action==='restore'){date=null;continue}if(!date&&['approve','edit'].includes(event?.action)&&Number.isFinite(Date.parse(event.at)))date=event.at}if(date)entry.addedAt=date}return {items,hiddenCases:Array.isArray(value.hiddenCases)?value.hiddenCases:[]}};
  const remote=community&&!buildMode?'https://smi-pearl.vercel.app/api/catalog':path;
  const read=async url=>{const r=await fetch(url,{cache:'no-cache',signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error(path+': HTTP '+r.status);return project(await r.json())};
  try{const value=await read(remote);if(community)communityStale=false;await cachePut('state','meta:'+path,value);return value}
  catch(e){if(community&&!buildMode)communityStale=true;const cached=await cacheGet('state','meta:'+path);if(cached!==undefined){console.warn('Using saved metadata',path);return project(cached)}if(remote!==path)try{return await read(path)}catch{}if(fallback!==undefined)return fallback;throw e}
+}
+let inspectorDataPromise=null;
+const inspectorPaths=new Set(['data/custom-items.json','data/catalog-extra.json','data/vehicle-assemblies.json','data/cases.json']);
+async function getMetadata(path,fallback){
+ if(!inspectorPaths.has(path))return getBaseMetadata(path,fallback);
+ if(!inspectorDataPromise)inspectorDataPromise=getBaseMetadata('data/inspector-import.json',null).catch(()=>null);
+ const [value,pack]=await Promise.all([getBaseMetadata(path,fallback),inspectorDataPromise]);
+ return InspectorData.merge(path,value,pack);
 }
 const extraPackPath='data/resourcepack-extra.zip';
 async function extraPack(method='GET'){

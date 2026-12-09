@@ -11,10 +11,10 @@ test('release catalog is the primary interface',()=>{
  const scripts=[...html.matchAll(/<script src="((?:js|v2)\/[^"?]+)(?:\?[^"]*)?"><\/script>/g)].map(m=>m[1]);
  assert.equal(scripts.at(-1),'js/main.js');assert.ok(scripts.includes('js/catalog.js'));assert.ok(scripts.includes('js/ui.js'));
  for(const script of scripts)new vm.Script(read(script),{filename:script});
- for(const id of ['rareRepairOpen','rareRepairDialog','rareRepairRows','rareRepairApply','v2Categories','v2NavSearch','v2NameAll','v2NameNo','v2NameYes','sidebarToggle','v2PageSize','v2RarityBorders','v2CardStyle','v2Glow','v2Motion','v2Skeleton','onlyHidden','v2Sort','v2LogoSound','v2BackgroundGrid','v2Radius','v2Gap','v2ImageScale','v2ShowPrice','v2ShowCategory','v2ShowRarity','statsButton','v2History','v2Table','v2Rarity','v2Settings','v2Spin','v2Download','v2FilterMode','v2FilterPanel','v2Options-cat','v2Options-kind','v2Options-sub','v2Options-named','bulkHide','bulkShow'])assert.ok(ids.includes(id),id);
+ for(const id of ['rareRepairOpen','rareRepairDialog','rareRepairRows','rareRepairApply','v2Categories','v2NavSearch','v2NameAll','v2NameNo','v2NameYes','sidebarToggle','v2PageSize','v2RarityBorders','v2UltraFrames','v2CardStyle','v2Glow','v2Motion','v2Skeleton','onlyHidden','v2Sort','v2LogoSound','v2BackgroundGrid','v2Radius','v2Gap','v2ImageScale','v2ShowPrice','v2ShowCategory','v2ShowRarity','statsButton','v2History','v2Table','v2Rarity','v2Settings','v2Spin','v2Download','v2FilterMode','v2FilterPanel','v2Options-cat','v2Options-kind','v2Options-sub','v2Options-named','bulkHide','bulkShow'])assert.ok(ids.includes(id),id);
  const rarity=html.match(/<select id="suggestRarity">([\s\S]*?)<\/select>/)[1];
  for(const name of ["Common","Uncommon","Rare","Epic","Legendary","Ultra","Secret","Limited","Event","Season","RPMPass","Collab","Collection"])assert.ok(rarity.includes('value="'+name+'"'),name);
- for(const name of ['Basic','Rare','Luxury','Elite','Ultimate'])assert.ok(!rarity.includes('value="'+name+'"'),name);
+ for(const name of ['Basic','Premium','Luxury','Elite','Ultimate'])assert.ok(!rarity.includes('value="'+name+'"'),name);
  assert.match(read('scripts/build-previews.mjs'),/join\(out,'v2'\)/);
  const elements=new Map(ids.map(id=>[id,{dataset:{},addEventListener(){},setAttribute(){},classList:{toggle(){},add(){},remove(){}}}]));
  const location={origin:'https://smi-pearl.vercel.app',hostname:'smi-pearl.vercel.app',search:'?adminPreview=1'};
@@ -125,4 +125,21 @@ test('release catalog is the primary interface',()=>{
  assert.equal(vm.runInContext("v2Near('рюкзак','рюкзк')",context),true);
  assert.equal(vm.runInContext("v2Near('куртка','телефон')",context),false);
  for(const id of ['v2History','v2Table','v2Settings','v2SelectResults','v2List','v2Grid','v2FilterMode','v2SaveTable','sidebarToggle'])assert.equal(typeof elements.get(id).onclick,'function',id);
+});
+
+test('Inspector merge preserves original rows and separates case tier from item rarity',()=>{
+ const {merge}=require('../js/inspector-data.js');
+ const pack={schema:1,source:{name:'test'},custom:{items:[{id:'a',material:'PAPER',customModelData:1,name:'Новое имя',lore:['[Rare]']}]},crates:[{id:'absolut',icon:{item:'minecraft:paper',cmd:1,name:'Кейс_Абсолют'},rewards:[
+ {item:'minecraft:paper',cmd:1,name:'Новое имя',rarity:'Standart',lore:['[Uncommon]','❙ Гос. цена: 1.000$']},
+ {item:'minecraft:paper',cmd:2,name:'Новая модель',rarity:'Premium',lore:['[Ultra]']},
+ {item:'minecraft:paper',cmd:3,name:'Вариант А',rarity:'Elite'},
+ {item:'minecraft:paper',cmd:3,name:'Вариант Б',rarity:'Luxury'},
+ {item:'minecraft:paper',cmd:4,name:'Только категория',rarity:'Premium'}
+ ]}],extra:{},assemblies:[]};
+ const data=merge('data/custom-items.json',{items:[{id:'a',material:'PAPER',customModelData:1,name:'Старое имя'},{id:'old',material:'PAPER',customModelData:9,name:'Сохраняется'}]},pack);
+ const by=new Map(data.items.map(r=>[r.customModelData,r]));
+ assert.equal(by.get(1).name,'Новое имя');assert.ok(by.get(1).lore.includes('[Rare]'));assert.ok(!by.get(1).lore.includes('[Uncommon]'));assert.ok(by.get(1).lore.includes('Стандартная цена: 1.000$'));
+ assert.equal(by.get(2).name,'Новая модель');assert.ok(by.get(2).lore.includes('[Ultra]'));assert.ok(!by.has(3));assert.equal(by.get(4).lore.length,0);assert.ok(by.has(9));
+ const cases=merge('data/cases.json',[],pack);assert.equal(cases[0].rewards[1].rewardTier,'Premium');assert.equal(cases[0].name,'Кейс Абсолют');
+ assert.match(read('css/catalog.css'),/data-ultra-visible=true/);assert.match(read('js/catalog.js'),/v2UltraObserver/);
 });
