@@ -23,7 +23,8 @@ final class ArchiveTransfer {
                     "original",
                     "alternatives",
                     "edited",
-                    "catalog");
+                    "catalog",
+                    "inferred");
 
     record Document(int version, String catalog, List<Finding> items) {}
 
@@ -59,7 +60,8 @@ final class ArchiveTransfer {
                                             CacheFiles.JSON.toJson(row.original()),
                                             CacheFiles.JSON.toJson(row.alternatives()),
                                             Boolean.toString(row.edited()),
-                                            catalog));
+                                            catalog,
+                                            Boolean.toString(row.inferred())));
                         }
                     }
                 });
@@ -141,7 +143,7 @@ final class ArchiveTransfer {
                 || row.first() < 0
                 || row.last() < row.first()
                 || row.item() == null
-                || !row.item().valid()
+                || !row.item().storable()
                 || row.original() == null
                 || row.alternatives() == null
                 || row.alternatives().size() > 32
@@ -153,7 +155,7 @@ final class ArchiveTransfer {
     }
 
     private static boolean sameModel(ArchiveItem item, ArchiveItem other) {
-        return other != null && other.valid() && item.key().equals(other.key());
+        return other != null && other.storable() && item.key().equals(other.key());
     }
 
     private static List<Finding> readCsv(Path path, String catalog) throws IOException {
@@ -161,11 +163,12 @@ final class ArchiveTransfer {
         if (Files.size(path) > 96L * 1024 * 1024)
             throw new IOException("Размер файла превышает лимит");
         try (var reader = Files.newBufferedReader(path)) {
-            if (!HEADER.equals(parse(reader.readLine())))
+            var header = parse(reader.readLine());
+            if (!HEADER.equals(header) && !HEADER.subList(0, 15).equals(header))
                 throw new IOException("Неизвестный заголовок CSV");
             for (String line; (line = reader.readLine()) != null; ) {
                 var f = parse(line);
-                if (f.size() != HEADER.size() || rows.size() >= ArchiveStore.LIMIT)
+                if (f.size() != header.size() || rows.size() >= ArchiveStore.LIMIT)
                     throw new IOException("Некорректная строка CSV");
                 var item =
                         new ArchiveItem(
@@ -190,7 +193,8 @@ final class ArchiveTransfer {
                                 Long.parseLong(f.get(8)),
                                 Long.parseLong(f.get(9)),
                                 List.copyOf(variants),
-                                Boolean.parseBoolean(f.get(13))));
+                                Boolean.parseBoolean(f.get(13)),
+                                f.size() > 15 && Boolean.parseBoolean(f.get(15))));
             }
         }
         return rows;

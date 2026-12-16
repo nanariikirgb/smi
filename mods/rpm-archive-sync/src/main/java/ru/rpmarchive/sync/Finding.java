@@ -12,7 +12,18 @@ record Finding(
         long last,
         long count,
         List<ArchiveItem> alternatives,
-        boolean edited) {
+        boolean edited,
+        boolean inferred) {
+    Finding {
+        if (alternatives != null && item != null && !alternatives.isEmpty()) {
+            alternatives =
+                    alternatives.stream()
+                            .filter(a -> !item.conflicts(a).isEmpty())
+                            .distinct()
+                            .toList();
+        }
+    }
+
     static final String LEGACY = "Общий кэш 1.4.2";
 
     String id() {
@@ -20,7 +31,7 @@ record Finding(
     }
 
     boolean done() {
-        return item.equals(processed);
+        return processed != null && processed.covers(item);
     }
 
     boolean conflict() {
@@ -28,30 +39,45 @@ record Finding(
     }
 
     static Finding first(String server, ArchiveItem item, long time, boolean sent) {
-        return new Finding(server, item, item, sent ? item : null, time, time, 1, List.of(), false);
+        return first(server, item, time, sent, false);
+    }
+
+    static Finding first(
+            String server, ArchiveItem item, long time, boolean sent, boolean inferred) {
+        return new Finding(
+                server, item, item, sent ? item : null, time, time, 1, List.of(), false, inferred);
     }
 
     Finding observe(ArchiveItem newItem, long time, long seen) {
+        return observe(newItem, time, seen, false);
+    }
+
+    Finding observe(ArchiveItem newItem, long time, long seen, boolean byColor) {
         var variants = new ArrayList<>(alternatives);
-        ArchiveItem next = item.fill(newItem);
+        boolean upgrade = inferred && !byColor && !newItem.rarity().isEmpty() && !edited;
+        if (byColor && !item.rarity().isEmpty()) newItem = newItem.withRarity("");
+        ArchiveItem current = upgrade ? item.withRarity("") : item;
+        boolean guess = upgrade ? false : item.rarity().isEmpty() ? byColor : inferred;
+        ArchiveItem next = current.fill(newItem);
         if (!edited
-                && !item.conflicts(newItem).isEmpty()
+                && !current.conflicts(newItem).isEmpty()
                 && !variants.contains(newItem)
                 && variants.size() < 32) variants.add(newItem);
         return new Finding(
                 server,
                 next,
-                original.fill(newItem),
+                (upgrade ? original.withRarity("") : original).fill(newItem),
                 processed,
                 first,
                 Math.max(last, time),
                 count > Long.MAX_VALUE - seen ? Long.MAX_VALUE : count + seen,
                 List.copyOf(variants),
-                edited);
+                edited,
+                guess);
     }
 
     Finding merge(Finding from) {
-        var merged = observe(from.item, from.last, 0);
+        var merged = observe(from.item, from.last, 0, from.inferred);
         for (var variant : from.alternatives) merged = merged.observe(variant, from.last, 0);
         long earliest =
                 first == 0 || from.first == 0
@@ -70,15 +96,26 @@ record Finding(
                 merged.last,
                 Math.max(count, from.count),
                 merged.alternatives,
-                edited);
+                edited,
+                merged.inferred);
     }
 
     Finding resolve(ArchiveItem value, boolean manual) {
         return new Finding(
-                server, value, original, processed, first, last, count, List.of(), manual);
+                server,
+                value,
+                original,
+                processed,
+                first,
+                last,
+                count,
+                List.of(),
+                manual,
+                !manual && inferred);
     }
 
     Finding acknowledge(ArchiveItem value) {
-        return new Finding(server, item, original, value, first, last, count, alternatives, edited);
+        return new Finding(
+                server, item, original, value, first, last, count, alternatives, edited, inferred);
     }
 }

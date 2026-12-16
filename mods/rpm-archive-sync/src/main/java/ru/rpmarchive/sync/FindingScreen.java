@@ -161,6 +161,10 @@ final class FindingScreen extends ArchiveScreen {
 
     private void save() {
         try {
+            if (ItemText.technical(name)) {
+                notice = "Укажите настоящее название или оставьте поле пустым";
+                return;
+            }
             String digits = priceText.strip();
             Long price = null;
             if (!digits.isEmpty()) {
@@ -221,6 +225,7 @@ final class FindingScreen extends ArchiveScreen {
             line(
                     ctx,
                     status(row).text
+                            + (row.inferred() ? " · редкость по цвету" : "")
                             + (row.conflict()
                                     ? " · вариантов: " + (row.alternatives().size() + 1)
                                     : ""),

@@ -38,15 +38,15 @@ abstract class ArchiveScreen extends Screen {
     }
 
     int foreground() {
-        return light() ? 0x211A36 : 0xF7F3FF;
+        return light() ? 0x211A36 : 0xF5F6FF;
     }
 
     int muted() {
-        return light() ? 0x504664 : 0xC5BDD7;
+        return light() ? 0x504664 : 0xAAB1CB;
     }
 
     int surface() {
-        return light() ? 0xFFF6F0FF : ui().theme().equals("AMOLED") ? 0xFF0C0A12 : 0xFF211B31;
+        return light() ? 0xFFFCFBFF : ui().theme().equals("AMOLED") ? 0xFF0C0A12 : 0xFF1B1E30;
     }
 
     @Override
@@ -56,7 +56,7 @@ abstract class ArchiveScreen extends Screen {
 
     @Override
     public boolean shouldPause() {
-        return false;
+        return parent != null && parent.shouldPause();
     }
 
     @Override
@@ -72,7 +72,9 @@ abstract class ArchiveScreen extends Screen {
         return addDrawableChild(new ArchiveButton(title, x, y, Math.max(16, width), action));
     }
 
-    private final class ArchiveButton extends ButtonWidget {
+    final class ArchiveButton extends ButtonWidget {
+        boolean highlighted;
+
         ArchiveButton(String label, int x, int y, int width, Runnable action) {
             super(
                     x,
@@ -82,19 +84,22 @@ abstract class ArchiveScreen extends Screen {
                     Text.literal(label),
                     button -> action.run(),
                     DEFAULT_NARRATION_SUPPLIER);
-            setTooltip(Tooltip.of(Text.literal(label)));
+            if (textRenderer.getWidth(label) > width - 8)
+                setTooltip(Tooltip.of(Text.literal(label)));
         }
 
         @Override
         protected void renderWidget(DrawContext ctx, int mx, int my, float delta) {
             int fill =
-                    !active
-                            ? surface()
-                            : isHovered() || isFocused()
-                                    ? mix(surface(), accent(), 48)
-                                    : mix(surface(), accent(), 20);
+                    highlighted
+                            ? mix(surface(), accent(), 46)
+                            : !active
+                                    ? surface()
+                                    : isHovered() || isFocused()
+                                            ? mix(surface(), accent(), 48)
+                                            : mix(surface(), accent(), light() ? 15 : 10);
             panel(ctx, getX(), getY(), getWidth(), getHeight(), fill);
-            if (isFocused())
+            if (highlighted || isFocused())
                 ctx.fill(
                         getX() + 3,
                         getY() + getHeight() - 1,
@@ -107,16 +112,30 @@ abstract class ArchiveScreen extends Screen {
                     caption,
                     getX() + (getWidth() - textRenderer.getWidth(caption)) / 2,
                     getY() + (getHeight() - 8) / 2,
-                    0xFF000000 | (active ? foreground() : muted()),
+                    0xFF000000 | (active || highlighted ? foreground() : muted()),
                     false);
         }
     }
 
-    private static int mix(int background, int accent, int alpha) {
+    static int mix(int background, int accent, int alpha) {
         int r = ((background >> 16 & 255) * (100 - alpha) + (accent >> 16 & 255) * alpha) / 100;
         int g = ((background >> 8 & 255) * (100 - alpha) + (accent >> 8 & 255) * alpha) / 100;
         int b = ((background & 255) * (100 - alpha) + (accent & 255) * alpha) / 100;
         return 0xFF000000 | r << 16 | g << 8 | b;
+    }
+
+    void nav(String title, int x, int y, int w, boolean current, Runnable action) {
+        var b = (ArchiveButton) button(title, x, y, w, action);
+        b.highlighted = current;
+        b.active = !current;
+    }
+
+    void rail(DrawContext ctx, int top, int bottom, int offset, int perPage, int total) {
+        if (total <= perPage || bottom <= top) return;
+        int h = bottom - top, size = Math.max(8, h * perPage / total);
+        int y = top + (h - size) * offset / Math.max(1, total - perPage);
+        ctx.fill(width - 7, top, width - 5, bottom, surface());
+        ctx.fill(width - 7, y, width - 5, y + size, 0xff000000 | accent());
     }
 
     TextFieldWidget field(
@@ -130,14 +149,18 @@ abstract class ArchiveScreen extends Screen {
     }
 
     void paint(DrawContext ctx) {
-        int color = light() ? 0xEDE5F8 : ui().theme().equals("AMOLED") ? 0 : 0x100C1B;
+        int color = light() ? 0xEDF0FA : ui().theme().equals("AMOLED") ? 0 : 0xFF0D0F1A;
         long elapsed = (System.nanoTime() - opened) / 1_000_000;
         int a =
                 ui().effects() && ui().animation() > 0
                         ? 210 + (int) (45 * Math.min(1, (double) elapsed / ui().animation()))
                         : 255;
-        ctx.fill(0, 0, width, height, a << 24 | color);
-        ctx.fill(8, 25, width - 8, 26, 0xFF000000 | accent());
+        ctx.fill(0, 0, width, height, a << 24 | (color & 0xFFFFFF));
+        ctx.fill(0, 0, width, 26, surface());
+        ctx.fill(0, 25, width, 26, mix(surface(), accent(), 29));
+        ctx.fill(10, 7, 13, 19, accent() | 0xff000000);
+        ctx.fill(15, 7, 18, 15, accent() | 0xff000000);
+        ctx.fill(20, 7, 23, 11, accent() | 0xff000000);
         ctx.draw();
     }
 
@@ -157,7 +180,7 @@ abstract class ArchiveScreen extends Screen {
     }
 
     void title(DrawContext ctx) {
-        line(ctx, title.getString(), 10, 10, width - 80, foreground());
+        line(ctx, title.getString(), 30, 9, width - 110, foreground());
     }
 
     void feedback(DrawContext ctx) {

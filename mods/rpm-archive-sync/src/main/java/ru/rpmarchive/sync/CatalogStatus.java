@@ -32,7 +32,14 @@ final class CatalogStatus {
     private volatile Map<String, JsonObject> publicItems = Map.of();
     private volatile long fetched;
 
+    private final java.nio.file.Path cache;
+
     CatalogStatus() {
+        this(null);
+    }
+
+    CatalogStatus(java.nio.file.Path cache) {
+        this.cache = cache;
         JsonObject custom = resource("custom-items.json"), extra = resource("catalog-extra.json");
         for (var value : array(custom, "items")) {
             var row = value.getAsJsonObject();
@@ -63,11 +70,20 @@ final class CatalogStatus {
                                             e.getValue().getAsJsonArray().get(0).getAsJsonObject(),
                                             "lore");
                             });
+        if (cache != null && java.nio.file.Files.isRegularFile(cache)) {
+            try {
+                // Restored metadata informs the queue immediately. Refresh on the next manual sync.
+                update(CacheFiles.read(cache, JsonObject.class), 0);
+            } catch (IOException | RuntimeException ignored) {
+                publicItems = Map.of();
+            }
+        }
     }
 
     private void metadata(String key, JsonObject row, String loreKey) {
         Fields old = base.getOrDefault(key, Fields.EMPTY);
         String name = old.name.isEmpty() ? plain(string(row, "name")) : old.name;
+        if (ItemText.technical(name)) name = "";
         String rarity = old.rarity.isEmpty() ? Rarity.inCatalog(string(row, "rarity")) : old.rarity;
         String collection = old.collection;
         boolean price = old.price || populated(row, "price");
@@ -99,6 +115,17 @@ final class CatalogStatus {
         base.put(key, new Fields(name, price, rarity, collection, false));
     }
 
+    String baseName(String key) {
+        String name = base.getOrDefault(key, Fields.EMPTY).name;
+        return ItemReader.safeName(name) ? name : "";
+    }
+
+    String knownRarity(String key) {
+        var remote = publicItems.get(key);
+        String rarity = remote == null ? "" : Rarity.inCatalog(string(remote, "rarity"));
+        return rarity.isEmpty() ? base.getOrDefault(key, Fields.EMPTY).rarity : rarity;
+    }
+
     void update(JsonObject document, long at) {
         var items = document.getAsJsonObject("items");
         if (items == null) throw new IllegalArgumentException("items");
@@ -111,6 +138,27 @@ final class CatalogStatus {
                         });
         publicItems = Map.copyOf(copy);
         fetched = at;
+        if (at > 0 && cache != null) {
+            JsonObject root = new JsonObject(), rows = new JsonObject();
+            root.add("items", rows);
+            publicItems.forEach(
+                    (key, value) -> {
+                        if (!key.matches("[a-z_]{1,64}:[0-9]{1,9}")) return;
+                        JsonObject out = new JsonObject();
+                        for (String field :
+                                List.of("name", "rarity", "collection", "hidden", "price")) {
+                            if (value.has(field)
+                                    && (value.get(field).isJsonNull()
+                                            || value.get(field).isJsonPrimitive()))
+                                out.add(field, value.get(field));
+                        }
+                        if (!out.keySet().isEmpty()) rows.add(key, out);
+                    });
+            try {
+                CacheFiles.write(cache, root);
+            } catch (IOException ignored) {
+            }
+        }
     }
 
     long fetched() {
@@ -123,7 +171,9 @@ final class CatalogStatus {
         return remote == null
                 ? original
                 : new Fields(
-                        remote.has("name") ? plain(string(remote, "name")) : original.name,
+                        remote.has("name") && !ItemText.technical(string(remote, "name"))
+                                ? plain(string(remote, "name"))
+                                : original.name,
                         remote.has("price") ? populated(remote, "price") : original.price,
                         remote.has("rarity")
                                 ? Rarity.inCatalog(string(remote, "rarity"))
@@ -152,6 +202,7 @@ final class CatalogStatus {
     }
 
     boolean sendable(Finding row) {
+        if (!row.item().valid()) return false;
         var state = state(row);
         return state == State.NEW || state == State.MISSING || state == State.CHECK;
     }

@@ -38,7 +38,23 @@ final class DashboardScreen extends ArchiveScreen {
                     return size() > 128;
                 }
             };
+    private Set<String> deliveryIds = Set.of();
+
+    DashboardScreen(Screen parent, Set<String> ids) {
+        this(parent, Tab.ITEMS);
+        deliveryIds = ids;
+    }
+
     private Tab tab;
+    private boolean timeline = true;
+    private List<Finding> recent = List.of();
+    private ArchiveStore.View timelineView;
+    private String timelineSearch = "", timelineDate = "";
+
+    private int toolbar() {
+        return width >= 570 ? 57 : 79;
+    }
+
     private String query = "", historyQuery = "", date = "";
     private String rarity = "", collection = "", scope = "";
     private int names, prices, rarities, conflicts, sort;
@@ -48,6 +64,7 @@ final class DashboardScreen extends ArchiveScreen {
     private String anchor = "";
     private List<Finding> visible = List.of();
     private ArchiveStore.View lastView;
+    private long lastCatalog;
     private boolean invalidated = true;
     private long filterRevision, shownRevision = -1, runningRevision;
     private java.util.concurrent.CompletableFuture<List<Finding>> filterJob;
@@ -62,7 +79,7 @@ final class DashboardScreen extends ArchiveScreen {
     private List<ArchiveStore.Report> filteredReports = List.of();
 
     DashboardScreen(Screen parent, Tab tab) {
-        super(parent, "RPM / ARCHIVE 2.0");
+        super(parent, "RPM  /  ARCHIVE    2.1");
         this.tab = tab;
         grid = savedGrid = ui().grid();
     }
@@ -71,14 +88,17 @@ final class DashboardScreen extends ArchiveScreen {
     protected void init() {
         if (savedGrid != ui().grid()) grid = savedGrid = ui().grid();
         button("Закрыть", width - 61, 5, 52, this::close);
-        int col = (width - 20) / 4;
-        for (int i = 0; i < Tab.values().length; i++) {
-            Tab dest = Tab.values()[i];
-            button(dest.title, 10 + (i % 4) * col, 32 + (i / 4) * 21, col - 2, () -> go(dest))
-                            .active =
-                    tab != dest;
+        int across = width >= 570 ? 8 : 4;
+        int col = (width - 18) / across;
+        for (int i = 0; i < 8; i++) {
+            int x = 10 + (i % across) * col, y = 31 + (i / across) * 22;
+            if (i < 6) {
+                Tab dest = Tab.values()[i];
+                nav(dest.title, x, y, col - 3, tab == dest, () -> go(dest));
+            } else if (i == 6)
+                button("Delivery", x, y, col - 3, () -> open(new DeliveryScreen(this)));
+            else button("Настройки", x, y, col - 3, () -> open(new SettingsScreen(this)));
         }
-        button("Настройки", 10 + 2 * col, 53, col - 2, () -> open(new SettingsScreen(this)));
         if (tab == Tab.HOME) {
             int w = (width - 20) / 3;
             button("Просмотреть кэш", 10, height - 38, w - 2, () -> go(Tab.ITEMS));
@@ -89,11 +109,11 @@ final class DashboardScreen extends ArchiveScreen {
                     w - 2,
                     () -> preview("Все серверы", row -> true));
             button(
-                    "Настройки",
+                    "RPM Delivery",
                     10 + w * 2,
                     height - 38,
                     w - 2,
-                    () -> open(new SettingsScreen(this)));
+                    () -> open(new DeliveryScreen(this)));
         }
         if (tab == Tab.ITEMS || tab == Tab.QUEUE) {
             search =
@@ -101,41 +121,46 @@ final class DashboardScreen extends ArchiveScreen {
                             "Название, материал или CMD",
                             query,
                             10,
-                            80,
+                            toolbar(),
                             width - 76,
                             100,
                             value -> {
                                 query = value;
                                 changeFilter();
                             });
-            button("Фильтры", width - 64, 80, 54, () -> open(new FilterScreen(this)));
+            button("Фильтры", width - 64, toolbar(), 54, () -> open(new FilterScreen(this)));
             if (tab == Tab.ITEMS) {
                 button(
                         grid ? "Список" : "Плитки",
                         10,
-                        103,
+                        toolbar() + 23,
                         58,
                         () -> {
                             grid = !grid;
                             offset = 0;
                             clearAndInit();
                         });
-                button("Импорт · экспорт", 71, 103, 93, () -> open(new TransferScreen(this)));
-                button("Удалить", width - 67, 103, 57, this::remove);
-                button("Снять", width - 114, 103, 45, () -> selected.clear());
+                button(
+                        "Импорт · экспорт",
+                        71,
+                        toolbar() + 23,
+                        113,
+                        () -> open(new TransferScreen(this)));
+                button("Удалить", width - 67, toolbar() + 23, 57, this::remove);
+                button("Снять", width - 114, toolbar() + 23, 45, () -> selected.clear());
             } else {
                 int w = (width - 20) / 4;
-                button("Все", 10, 103, w - 2, () -> preview("Все серверы", row -> true));
+                button("Все", 10, toolbar() + 23, w - 2, () -> preview("Все серверы", row -> true));
                 button(
                         "Выбранные",
                         10 + w,
-                        103,
+                        toolbar() + 23,
                         w - 2,
                         () -> preview("Выбранные", row -> selected.contains(row.id())));
                 button(
                         "Текущий",
                         10 + 2 * w,
-                        103,
+                        toolbar() + 23,
                         w - 2,
                         () -> {
                             if (ArchiveSyncClient.server().isEmpty())
@@ -148,7 +173,7 @@ final class DashboardScreen extends ArchiveScreen {
                 button(
                         "Стоп",
                         10 + 3 * w,
-                        103,
+                        toolbar() + 23,
                         w - 2,
                         () -> {
                             var api = ArchiveSyncClient.api();
@@ -161,10 +186,10 @@ final class DashboardScreen extends ArchiveScreen {
         } else search = null;
         if (tab == Tab.HISTORY) {
             field(
-                    "Поиск по отчётам",
+                    timeline ? "Название, CMD, сервер" : "Поиск по отчётам",
                     historyQuery,
                     10,
-                    80,
+                    toolbar(),
                     width / 2 - 16,
                     100,
                     text -> {
@@ -175,26 +200,52 @@ final class DashboardScreen extends ArchiveScreen {
                     "Дата: ГГГГ-ММ-ДД",
                     date,
                     width / 2,
-                    80,
+                    toolbar(),
                     width / 2 - 10,
                     10,
                     text -> {
                         date = text;
                         offset = 0;
                     });
-            button("Экспорт отчёта", 10, 103, 104, this::exportHistory);
-            button(
-                    "Очистить историю",
-                    width - 114,
-                    103,
-                    104,
-                    () ->
-                            confirm(
-                                    "Очистить историю отправок?",
-                                    () -> {
-                                        var store = ArchiveSyncClient.store();
-                                        if (store != null) store.clearHistory();
-                                    }));
+            int third = (width - 20) / 3;
+            nav("Находки", 10, toolbar() + 23, third - 3, timeline, () -> switchHistory(true));
+            nav(
+                    "Отправки",
+                    10 + third,
+                    toolbar() + 23,
+                    third - 3,
+                    !timeline,
+                    () -> switchHistory(false));
+            if (!timeline) {
+                button(
+                        "Экспорт",
+                        10 + third * 2,
+                        toolbar() + 23,
+                        third / 2 - 2,
+                        this::exportHistory);
+                button(
+                        "Очистить",
+                        10 + third * 2 + third / 2,
+                        toolbar() + 23,
+                        third / 2,
+                        () ->
+                                confirm(
+                                        "Очистить историю отправок?",
+                                        () -> {
+                                            var store = ArchiveSyncClient.store();
+                                            if (store != null) store.clearHistory();
+                                        }));
+            } else
+                button(
+                        date.isEmpty() ? "Сегодня" : "Все даты",
+                        10 + third * 2,
+                        toolbar() + 23,
+                        third,
+                        () -> {
+                            date = date.isEmpty() ? LocalDate.now().toString() : "";
+                            offset = 0;
+                            clearAndInit();
+                        });
         }
         if (tab == Tab.DIAG) {
             button(
@@ -231,6 +282,7 @@ final class DashboardScreen extends ArchiveScreen {
     }
 
     private void go(Tab to) {
+        deliveryIds = Set.of();
         tab = to;
         offset = 0;
         invalidated = true;
@@ -252,6 +304,7 @@ final class DashboardScreen extends ArchiveScreen {
     }
 
     private record Filter(
+            Set<String> deliveryIds,
             Tab tab,
             String query,
             String scope,
@@ -266,8 +319,11 @@ final class DashboardScreen extends ArchiveScreen {
             var terms = lower(query).trim().split("\\s+");
             var rows = new ArrayList<Finding>();
             for (var row : source) {
+                if (!deliveryIds.isEmpty() && !deliveryIds.contains(row.id())) continue;
                 var item = row.item();
-                if (tab == Tab.QUEUE && row.done() && !row.conflict()) continue;
+                if (tab == Tab.QUEUE
+                        && (ArchiveSyncClient.catalog() == null
+                                || !ArchiveSyncClient.catalog().sendable(row))) continue;
                 if (!scope.isEmpty() && !scope.equals(row.server())
                         || !rarity.isEmpty() && !rarity.equals(item.rarity())
                         || !collection.isEmpty() && !collection.equalsIgnoreCase(item.collection())
@@ -310,7 +366,10 @@ final class DashboardScreen extends ArchiveScreen {
 
     private void update() {
         var view = view();
-        if (invalidated || view != lastView) {
+        long version =
+                ArchiveSyncClient.catalog() == null ? 0 : ArchiveSyncClient.catalog().fetched();
+        if (invalidated || view != lastView || version != lastCatalog) {
+            lastCatalog = version;
             invalidated = false;
             lastView = view;
             filterRevision++;
@@ -332,6 +391,7 @@ final class DashboardScreen extends ArchiveScreen {
                 || filterJob != null) return;
         var filter =
                 new Filter(
+                        deliveryIds,
                         tab,
                         query,
                         scope,
@@ -349,17 +409,18 @@ final class DashboardScreen extends ArchiveScreen {
     }
 
     private int top() {
-        return 142;
+        return toolbar() + 62;
     }
 
     private int rowHeight() {
-        int base = tab == Tab.ITEMS && grid ? 53 : 41;
-        return Math.max(32, base * ui().cards() * ui().scale() / 10_000);
+        int base = tab == Tab.ITEMS && grid ? 60 : 43;
+        return Math.min(
+                height - top() - 18, Math.max(34, base * ui().cards() * ui().scale() / 10_000));
     }
 
     private int columns() {
         return tab == Tab.ITEMS && grid
-                ? Math.max(1, (width - 20) / Math.max(98, 132 * ui().cards() / 100))
+                ? Math.max(1, (width - 20) / Math.max(98, 151 * ui().cards() / 100))
                 : 1;
     }
 
@@ -388,14 +449,8 @@ final class DashboardScreen extends ArchiveScreen {
     private void refreshOffset(int motion) {
         update();
         switch (tab) {
-            case HISTORY ->
-                    offset =
-                            clamp(
-                                    offset + motion,
-                                    reports().size(),
-                                    Math.max(1, (height - 155) / 37),
-                                    1);
-            case STATS -> offset = Math.max(0, Math.min(12, offset + motion));
+            case HISTORY -> offset = clamp(offset + motion, historyCount(), historyShown(), 1);
+            case STATS -> offset = Math.max(0, Math.min(statsLines.size(), offset + motion));
             default ->
                     offset =
                             clamp(
@@ -426,6 +481,20 @@ final class DashboardScreen extends ArchiveScreen {
     @Override
     public boolean mouseClicked(double x, double y, int button) {
         if (super.mouseClicked(x, y, button)) return true;
+        if (button == 0
+                && tab == Tab.HISTORY
+                && x >= 10
+                && x < width - 10
+                && y >= top()
+                && y < top() + historyShown() * 43) {
+            int i = offset + (int) (y - top()) / 43;
+            if (i >= historyCount()) return false;
+            if (timeline) {
+                var f = discoveries().get(i);
+                open(new FindingScreen(this, f, f.item()));
+            } else open(new ReportScreen(this, reports().get(i)));
+            return true;
+        }
         if ((tab != Tab.ITEMS && tab != Tab.QUEUE)
                 || x < 10
                 || x >= width - 10
@@ -582,14 +651,22 @@ final class DashboardScreen extends ArchiveScreen {
     public void render(DrawContext ctx, int mx, int my, float delta) {
         paint(ctx);
         title(ctx);
+        if (width > 360)
+            line(
+                    ctx,
+                    deliveryIds.isEmpty() ? tab.title : "RPM Delivery",
+                    width - 154,
+                    9,
+                    86,
+                    accent());
         update();
         var state = view();
         switch (tab) {
             case HOME -> home(ctx, state);
             case ITEMS, QUEUE -> items(ctx, mx, my);
-            case HISTORY -> history(ctx);
+            case HISTORY -> history(ctx, mx, my);
             case STATS -> statistics(ctx, state);
-            case DIAG -> drawLines(ctx, diagnostics(), 84, height - 45, 0);
+            case DIAG -> drawLines(ctx, diagnostics(), toolbar() + 6, height - 45, 0);
         }
         super.render(ctx, mx, my, delta);
         feedback(ctx);
@@ -650,6 +727,15 @@ final class DashboardScreen extends ArchiveScreen {
             if (row.conflict()) conflictCount++;
             distribution.merge(item.rarity(), 1, Integer::sum);
         }
+        var newest = new PriorityQueue<Finding>(Comparator.comparingLong(Finding::last));
+        for (var row : items) {
+            if (newest.size() < 8 || newest.peek().last() < row.last()) {
+                newest.add(row);
+                if (newest.size() > 8) newest.remove();
+            }
+        }
+        latest =
+                newest.stream().sorted(Comparator.comparingLong(Finding::last).reversed()).toList();
         modelCount = unique.size();
         lastSuccess =
                 state.history().stream()
@@ -683,23 +769,60 @@ final class DashboardScreen extends ArchiveScreen {
     private void home(DrawContext ctx, ArchiveStore.View state) {
         metrics(state);
         var api = ArchiveSyncClient.api();
-        panel(ctx, 10, 80, width - 20, Math.max(1, height - 124), surface());
-        drawLines(
-                ctx,
-                List.of(
-                        "Сбор " + (ArchiveSyncClient.collecting() ? "активен" : "выключен"),
-                        "Сервер: "
-                                + (ArchiveSyncClient.server().isEmpty()
-                                        ? "—"
-                                        : ArchiveSyncClient.server()),
-                        "Моделей: " + modelCount + " · к отправке: " + pendingCount,
-                        "Обработано: " + doneCount + " · кэш: " + humanSize(state.bytes()),
-                        "Последняя отправка: " + time(lastSuccess),
-                        api == null ? state.status() : api.progress().status()),
-                88,
-                height - 41,
-                0);
+        int y = toolbar(), w = (width - 18) / 3;
+        boolean on = ArchiveSyncClient.collecting();
+        panel(ctx, 10, y, width - 20, 23, surface());
+        int dot = on ? 0x62DCAD : muted();
+        panel(ctx, 17, y + 8, 7, 7, 0xff000000 | dot);
+        line(ctx, on ? "Сбор активен" : "Сбор выключен", 29, y + 8, 100, dot);
+        String server = ArchiveSyncClient.server();
+        line(ctx, server.isEmpty() ? "Вне сервера" : server, 130, y + 8, width - 146, muted());
+        y += 28;
+        int h = height > 290 ? 52 : 35;
+        String[] labels = {"Модели", "К отправке", "Обработано"};
+        long[] counts = {modelCount, pendingCount, doneCount};
+        for (int i = 0; i < 3; i++) {
+            int x = 10 + i * w;
+            panel(ctx, x, y, w - 3, h, i == 1 ? mix(surface(), accent(), 18) : surface());
+            line(ctx, labels[i], x + 8, y + 6, w - 12, muted());
+            float scale = h > 40 ? 1.75f : 1.18f;
+            ctx.getMatrices().push();
+            ctx.getMatrices().translate(x + 8, y + (h > 40 ? 23 : 18), 0);
+            ctx.getMatrices().scale(scale, scale, 1);
+            line(ctx, Long.toString(counts[i]), 0, 0, w / 2, i == 1 ? accent() : foreground());
+            ctx.getMatrices().pop();
+        }
+        y += h + 6;
+        int bottom = height - 44;
+        panel(ctx, 10, y, width - 20, bottom - y, surface());
+        line(ctx, "Отправка   " + time(lastSuccess), 18, y + 6, width - 120, foreground());
+        line(ctx, humanSize(state.bytes()), width - 90, y + 6, 75, muted());
+        String status = api == null ? state.status() : api.progress().status();
+        if (api != null && api.progress().total() == 0 && !state.history().isEmpty())
+            status = state.history().get(0).result();
+        line(ctx, status, 18, y + 19, width - 36, muted());
+        if (bottom - y > 55) {
+            ctx.fill(18, y + 34, width - 18, y + 35, mix(surface(), accent(), 18));
+            line(ctx, DeliveryRun.result(), 18, y + 42, width - 36, accent());
+        }
+        if (bottom - y > 85) {
+            line(ctx, "Последние находки", 18, y + 63, width - 36, muted());
+            int i = 0;
+            for (var f : latest) {
+                if (y + 99 + i * 20 > bottom) break;
+                int yy = y + 78 + i++ * 20;
+                ctx.drawItem(
+                        models.computeIfAbsent(
+                                f.item().key(), k -> FindingScreen.preview(f.item())),
+                        18,
+                        yy);
+                line(ctx, name(f.item()), 40, yy + 4, width - 190, foreground());
+                line(ctx, time(f.last()), width - 119, yy + 4, 100, muted());
+            }
+        }
     }
+
+    private List<Finding> latest = List.of();
 
     private void drawLines(DrawContext ctx, List<String> lines, int y, int bottom, int skip) {
         for (int i = skip;
@@ -716,10 +839,10 @@ final class DashboardScreen extends ArchiveScreen {
                         ? "Записи: " + visible.size() + " · выбрано: " + selected.size()
                         : "Обновление списка…";
         if (shownRevision != filterRevision && visible.isEmpty()) {
-            line(ctx, head, 10, 128, width - 20, muted());
+            line(ctx, head, 10, top() - 14, width - 20, muted());
             return;
         }
-        if (tab == Tab.QUEUE && progress != null)
+        if (tab == Tab.QUEUE && progress != null && (progress.busy() || progress.total() > 0))
             head =
                     progress.status()
                             + " · "
@@ -728,13 +851,13 @@ final class DashboardScreen extends ArchiveScreen {
                             + progress.total()
                             + " · "
                             + head;
-        line(ctx, head, 10, 128, width - 20, muted());
+        line(ctx, head, 10, top() - 14, width - 20, muted());
         if (tab == Tab.QUEUE && progress != null && progress.busy() && progress.total() > 0)
             ctx.fill(
                     10,
-                    139,
+                    top() - 3,
                     10 + (width - 20) * progress.completed() / progress.total(),
-                    141,
+                    top() - 1,
                     0xFF000000 | accent());
         ctx.enableScissor(10, top(), width - 10, height - 15);
         int cols = columns(), w = (width - 20) / cols, h = rowHeight();
@@ -744,9 +867,21 @@ final class DashboardScreen extends ArchiveScreen {
             int i = index - offset, x = 10 + i % cols * w, y = top() + i / cols * h;
             var state = status(row);
             int color = Rarity.colorOf(item.rarity(), muted());
-            if (ui().borders() && !item.rarity().isEmpty())
-                panel(ctx, x, y, w - 3, h - 3, 0xFF000000 | color);
-            panel(ctx, x + 1, y + 1, w - 5, h - 5, surface());
+            boolean hover = mx >= x && mx < x + w - 3 && my >= y && my < y + h - 3;
+            boolean picked = selected.contains(row.id());
+            int fill = mix(surface(), accent(), picked ? 25 : hover ? 13 : 0);
+            panel(
+                    ctx,
+                    x,
+                    y,
+                    w - 3,
+                    h - 3,
+                    picked
+                            ? 0xff000000 | accent()
+                            : ui().borders() && !item.rarity().isEmpty()
+                                    ? mix(surface(), color, 62)
+                                    : fill);
+            panel(ctx, x + 1, y + 1, w - 5, h - 5, fill);
             if (state == CatalogStatus.State.NEW
                     || state == CatalogStatus.State.MISSING
                     || state == CatalogStatus.State.CONFLICT)
@@ -770,7 +905,7 @@ final class DashboardScreen extends ArchiveScreen {
                     y + 16,
                     w - 46,
                     color);
-            if (h >= 39)
+            if (h >= 42 && (h >= 54 || !hover))
                 line(
                         ctx,
                         (item.collection().isEmpty()
@@ -780,7 +915,7 @@ final class DashboardScreen extends ArchiveScreen {
                         y + 29,
                         w - 16,
                         muted());
-            if (h >= 51)
+            if (h >= 54)
                 line(
                         ctx,
                         tab == Tab.QUEUE
@@ -792,69 +927,156 @@ final class DashboardScreen extends ArchiveScreen {
                         y + 40,
                         w - 16,
                         accent());
-            if (mx >= x && mx < x + w && my >= y && my < y + h - 3 && h < 51)
+            if (hover && h >= 42 && h < 54)
                 line(ctx, state.text, x + 8, y + h - 13, w - 16, accent());
         }
         ctx.disableScissor();
+        rail(ctx, top(), height - 17, offset, capacity(), visible.size());
         if (visible.isEmpty())
             line(
                     ctx,
                     view().ready() ? "Подходящих записей пока нет" : view().status(),
                     12,
-                    150,
+                    top() + 7,
                     width - 24,
                     muted());
     }
 
-    private void history(DrawContext ctx) {
-        var found = reports();
-        int shown = Math.max(1, (height - 143) / 37);
-        offset = clamp(offset, found.size(), shown, 1);
-        line(ctx, "Операции: " + found.size(), 10, 128, width - 20, muted());
-        for (int i = offset; i < Math.min(offset + shown, found.size()); i++) {
-            var r = found.get(i);
-            int y = 142 + (i - offset) * 37;
-            panel(ctx, 10, y, width - 20, 34, surface());
-            line(
-                    ctx,
-                    time(r.time()) + " · " + r.server() + " · " + r.duration() / 1000.0 + " с",
-                    15,
-                    y + 3,
-                    width - 30,
-                    foreground());
-            line(
-                    ctx,
-                    "Обработано "
-                            + r.sent()
-                            + " · заявок "
-                            + r.queued()
-                            + " · известных "
-                            + r.known()
-                            + " · дублей "
-                            + r.duplicates()
-                            + " · пропущено "
-                            + r.skipped(),
-                    15,
-                    y + 13,
-                    width - 30,
-                    muted());
-            line(
-                    ctx,
-                    r.result()
-                            + " · опубликовано "
-                            + r.published()
-                            + " · уведомление "
-                            + (r.logNotified() ? "да" : "—"),
-                    15,
-                    y + 23,
-                    width - 30,
-                    accent());
+    private void switchHistory(boolean items) {
+        timeline = items;
+        historyQuery = "";
+        offset = 0;
+        clearAndInit();
+    }
+
+    private int historyShown() {
+        return Math.max(1, (height - top() - 16) / 43);
+    }
+
+    private int historyCount() {
+        return timeline ? discoveries().size() : reports().size();
+    }
+
+    private List<Finding> discoveries() {
+        var v = view();
+        if (v == timelineView && timelineSearch.equals(historyQuery) && date.equals(timelineDate))
+            return recent;
+        timelineView = v;
+        timelineSearch = historyQuery;
+        timelineDate = date;
+        String q = lower(historyQuery.strip());
+        return recent =
+                v.items().stream()
+                        .filter(
+                                f ->
+                                        date.isBlank()
+                                                || f.last() > 0
+                                                        && localDate(f.last())
+                                                                .toString()
+                                                                .equals(date))
+                        .filter(
+                                f ->
+                                        q.isEmpty()
+                                                || lower(
+                                                                f.item().name()
+                                                                        + " "
+                                                                        + f.item().key()
+                                                                        + " "
+                                                                        + f.server())
+                                                        .contains(q))
+                        .sorted(Comparator.comparingLong(Finding::last).reversed())
+                        .toList();
+    }
+
+    private void history(DrawContext ctx, int mx, int my) {
+        int count = historyCount(), shown = historyShown();
+        offset = clamp(offset, count, shown, 1);
+        String title = timeline ? "Последние наблюдения" : "Отправки в API";
+        line(
+                ctx,
+                title + "   /   " + count + "     ·     Нажмите для подробностей",
+                10,
+                top() - 14,
+                width - 20,
+                muted());
+        if (count == 0)
+            line(ctx, "Нет записей за этот период", 14, top() + 10, width - 28, muted());
+        for (int i = offset; i < Math.min(offset + shown, count); i++) {
+            int y = top() + (i - offset) * 43;
+            boolean hover = mx >= 10 && mx < width - 10 && my >= y && my < y + 40;
+            panel(ctx, 10, y, width - 20, 39, hover ? mix(surface(), accent(), 14) : surface());
+            if (timeline) {
+                var f = recent.get(i);
+                var item = f.item();
+                int color = Rarity.colorOf(item.rarity(), accent());
+                ctx.fill(11, y + 5, 13, y + 34, 0xff000000 | color);
+                ctx.drawItem(
+                        models.computeIfAbsent(item.key(), k -> FindingScreen.preview(item)),
+                        20,
+                        y + 10);
+                line(ctx, name(item), 44, y + 4, width - 175, foreground());
+                line(ctx, time(f.last()), width - 119, y + 4, 102, muted());
+                line(
+                        ctx,
+                        item.key() + "   /   " + price(item.price()) + "   " + item.rarity(),
+                        44,
+                        y + 15,
+                        width - 62,
+                        color);
+                line(
+                        ctx,
+                        "×" + f.count() + "   ·   " + status(f).text + "   ·   " + f.server(),
+                        44,
+                        y + 26,
+                        width - 62,
+                        muted());
+            } else {
+                var r = filteredReports.get(i);
+                int c = r.result().startsWith("Выполнено") ? 0x56C9A5 : 0xF0A465;
+                ctx.fill(11, y + 5, 13, y + 34, 0xff000000 | c);
+                line(ctx, r.result(), 19, y + 4, width - 147, c);
+                line(ctx, time(r.time()), width - 119, y + 4, 102, muted());
+                line(
+                        ctx,
+                        "Обработано "
+                                + r.sent()
+                                + "    Заявок "
+                                + r.queued()
+                                + "    Дублей "
+                                + r.duplicates(),
+                        19,
+                        y + 15,
+                        width - 36,
+                        foreground());
+                line(
+                        ctx,
+                        r.server() + "    /    " + r.duration() / 1000.0 + " с",
+                        19,
+                        y + 26,
+                        width - 36,
+                        muted());
+            }
         }
+        rail(ctx, top(), height - 17, offset, shown, count);
     }
 
     private void statistics(DrawContext ctx, ArchiveStore.View view) {
         metrics(view);
-        drawLines(ctx, statsLines, 85, height - 15, Math.min(offset, statsLines.size() - 1));
+        int y = toolbar(), per = Math.max(1, (height - y - 15) / 17);
+        offset = clamp(offset, statsLines.size(), per, 1);
+        for (int i = offset; i < Math.min(statsLines.size(), offset + per); i++) {
+            int yy = y + (i - offset) * 17;
+            if (i % 2 == 0) panel(ctx, 10, yy, width - 20, 16, surface());
+            String text = statsLines.get(i);
+            line(
+                    ctx,
+                    text,
+                    17,
+                    yy + 4,
+                    width - 32,
+                    Rarity.colorOf(text.split(" · ")[0], foreground()));
+        }
+        rail(ctx, y, height - 16, offset, per, statsLines.size());
     }
 
     private static final class FilterScreen extends ArchiveScreen {

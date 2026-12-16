@@ -30,6 +30,9 @@ public final class ArchiveSyncClient implements ClientModInitializer {
     private static volatile String server = "";
     private static volatile boolean allowed;
     private static ClientPlayNetworkHandler activeHandler;
+    // Full container updates include the player's unchanged inventory. Retain only parsed fields.
+    private static final java.util.Map<Integer, ItemReader.Reading> playerSlots =
+            new java.util.HashMap<>();
     private static java.nio.file.Path game;
     private static java.nio.file.Path settingsFile;
     private static volatile boolean stopped;
@@ -55,7 +58,7 @@ public final class ArchiveSyncClient implements ClientModInitializer {
                         tokenState = "Проверьте формат локального файла токена";
                         LOG.warn("Cannot load local RPM Archive Sync token file");
                     }
-                    CatalogStatus metadata = new CatalogStatus();
+                    CatalogStatus metadata = new CatalogStatus(catalogPath(loaded));
                     ArchiveConfig next = loaded;
                     MinecraftClient client = MinecraftClient.getInstance();
                     client.execute(
@@ -68,6 +71,12 @@ public final class ArchiveSyncClient implements ClientModInitializer {
                                 joined(client.getNetworkHandler());
                             });
                 });
+    }
+
+    private static java.nio.file.Path catalogPath(ArchiveConfig settings) {
+        return game.resolve("rpm-archive-sync")
+                .resolve("v3-" + CacheFiles.digest(settings.endpoint().toASCIIString()))
+                .resolve("catalog.json");
     }
 
     static ArchiveConfig settings() {
@@ -121,6 +130,10 @@ public final class ArchiveSyncClient implements ClientModInitializer {
                 () -> {
                     try {
                         next.save(settingsFile);
+                        var nextCatalog =
+                                next.endpoint().equals(config.endpoint())
+                                        ? catalog
+                                        : new CatalogStatus(catalogPath(next));
                         MinecraftClient client = MinecraftClient.getInstance();
                         client.execute(
                                 () -> {
@@ -137,7 +150,7 @@ public final class ArchiveSyncClient implements ClientModInitializer {
                                     if (endpointChanged) {
                                         api.close();
                                         target.close();
-                                        catalog = new CatalogStatus();
+                                        catalog = nextCatalog;
                                         store = new ArchiveStore(game, next);
                                         api = new ArchiveApi(store, next.endpoint(), catalog);
                                     } else target.importOld(next.servers());
@@ -163,13 +176,14 @@ public final class ArchiveSyncClient implements ClientModInitializer {
         if (api != null && !java.util.Objects.equals(server, host)) api.cancel();
         server = host == null ? "" : host;
         allowed = !server.isEmpty() && config.servers().contains(server);
+        playerSlots.clear();
         activeHandler = collecting() ? handler : null;
         if (activeHandler == null
                 || store == null
                 || client.player == null
                 || client.currentScreen instanceof CreativeInventoryScreen) return;
         PlayerInventory inv = client.player.getInventory();
-        for (int slot = 0; slot < inv.size(); slot++) observe(inv.getStack(slot));
+        for (int slot = 0; slot < inv.size(); slot++) observe(inv.getStack(slot), slot);
         if (client.currentScreen instanceof HandledScreen<?> screen) {
             ScreenHandler open = screen.getScreenHandler();
             if (open == client.player.currentScreenHandler
@@ -179,6 +193,9 @@ public final class ArchiveSyncClient implements ClientModInitializer {
     }
 
     public static void disconnected() {
+        DeliveryRun.reset();
+        NbtViewer.clear();
+        playerSlots.clear();
         activeHandler = null;
         server = "";
         allowed = false;
@@ -211,7 +228,7 @@ public final class ArchiveSyncClient implements ClientModInitializer {
             return;
         if (syncId == -2) {
             PlayerInventory inventory = client.player.getInventory();
-            if (slot < inventory.size()) observe(inventory.getStack(slot));
+            if (slot < inventory.size()) observe(inventory.getStack(slot), slot);
             return;
         }
         if (syncId == 0
@@ -232,11 +249,21 @@ public final class ArchiveSyncClient implements ClientModInitializer {
 
     private static void observeSlot(ScreenHandler handler, int index) {
         Slot slot = handler.getSlot(index);
-        if (slot.isEnabled()) observe(slot.getStack());
+        if (slot.isEnabled())
+            observe(
+                    slot.getStack(),
+                    slot.inventory instanceof PlayerInventory ? slot.getIndex() : -1);
     }
 
-    private static void observe(ItemStack stack) {
-        ArchiveItem item = ItemReader.read(stack);
-        if (item != null && store != null) store.offer(server, item);
+    private static void observe(ItemStack stack, int playerSlot) {
+        var item = ItemReader.inspect(stack);
+        if (playerSlot >= 0) {
+            if (item == null) {
+                playerSlots.remove(playerSlot);
+                return;
+            }
+            if (item.equals(playerSlots.put(playerSlot, item))) return;
+        }
+        if (item != null && store != null) store.offer(server, item.item(), item.inferred());
     }
 }

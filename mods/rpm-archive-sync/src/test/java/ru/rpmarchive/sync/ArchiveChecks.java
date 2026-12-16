@@ -16,6 +16,7 @@ public final class ArchiveChecks {
         configAndParsing();
         localCredentials();
         nbtDisplay();
+        ReleaseChecks.run();
         migrationAndTransfer();
         protocol();
         benchmark();
@@ -401,7 +402,7 @@ public final class ArchiveChecks {
         return new ArchiveItem("paper", cmd, name, price, "", "");
     }
 
-    private static void until(BooleanSupplier yes) throws Exception {
+    static void until(BooleanSupplier yes) throws Exception {
         long deadline = System.nanoTime() + 10_000_000_000L;
         while (!yes.getAsBoolean() && System.nanoTime() < deadline) Thread.sleep(20);
         assert yes.getAsBoolean() : "Timed out";

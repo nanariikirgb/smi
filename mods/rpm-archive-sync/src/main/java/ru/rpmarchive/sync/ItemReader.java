@@ -1,7 +1,5 @@
 package ru.rpmarchive.sync;
 
-import com.google.gson.*;
-
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.*;
 import net.minecraft.registry.Registries;
@@ -33,64 +31,30 @@ final class ItemReader {
     private static final Pattern PRIVATE =
             Pattern.compile(
                     "(?iu)[\\p{C}§@]|https?://|www\\.|discord\\.gg|t\\.me/|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}|\\d{7,}|(?:владелец|владелица|игрок|ник|owner|player)\\s*[:=]");
-    private static final Pattern FORMAT =
-            Pattern.compile("(?i)(?:§x(?:§[0-9a-f]){6}|§[0-9a-fklmnor])");
-    private static final Set<String> LITERAL_FIELDS =
+    private static final Set<String> WEARABLE =
             Set.of(
-                    "text",
-                    "extra",
-                    "color",
-                    "bold",
-                    "italic",
-                    "underlined",
-                    "strikethrough",
-                    "obfuscated",
-                    "font");
+                    "golden_chestplate",
+                    "golden_leggings",
+                    "golden_horse_armor",
+                    "diamond_horse_armor");
+    private static final Pattern TAG_NAME =
+            Pattern.compile(
+                    "(?iu)^(?:название(?: предмета)?|наименование|item name)\\s*[:—-]\\s*(.+)$");
+    private static final Pattern TAG_RARITY =
+            Pattern.compile("(?iu)^(?:редкость|rarity)\\s*[:—-]\\s*(.+)$");
 
-    private static final class Literal {
-        final StringBuilder value = new StringBuilder();
-        boolean styled;
-
-        void append(JsonElement part, int depth) {
-            if (depth > 12 || value.length() > 256) throw new IllegalArgumentException();
-            if (part.isJsonArray()) {
-                for (JsonElement child : part.getAsJsonArray()) append(child, depth + 1);
-            } else if (part.isJsonPrimitive() && part.getAsJsonPrimitive().isString()) {
-                value.append(part.getAsString());
-            } else {
-                JsonObject obj = part.getAsJsonObject();
-                for (String key : obj.keySet()) {
-                    if (!LITERAL_FIELDS.contains(key)) throw new IllegalArgumentException();
-                }
-                styled |=
-                        obj.has("color")
-                                || obj.has("font")
-                                || (obj.has("bold") && obj.get("bold").getAsBoolean())
-                                || (obj.has("italic") && !obj.get("italic").getAsBoolean());
-                if (obj.has("text")) append(obj.get("text"), depth + 1);
-                if (obj.has("extra")) append(obj.get("extra"), depth + 1);
-            }
-        }
+    private static String literal(String json, boolean styled) {
+        return ItemText.parse(json).text(styled);
     }
 
-    private static String literal(String json, boolean requireStyle) {
-        if (json.length() > 2048) return "";
-        try {
-            Literal text = new Literal();
-            text.append(JsonParser.parseString(json), 0);
-            String raw = text.value.toString();
-            if (requireStyle && !text.styled && !FORMAT.matcher(raw).find()) return "";
-            return FORMAT.matcher(raw).replaceAll("").strip();
-        } catch (RuntimeException ignored) {
-            return "";
-        }
-    }
+    record Reading(ArchiveItem item, boolean inferred) {}
 
     static boolean safeName(String name) {
         return name != null
                 && name.length() >= 2
                 && name.length() <= 100
                 && name.equals(name.strip())
+                && !ItemText.technical(name)
                 && !PRIVATE.matcher(name).find();
     }
 
@@ -103,6 +67,11 @@ final class ItemReader {
     }
 
     static ArchiveItem read(ItemStack stack) {
+        Reading reading = inspect(stack);
+        return reading == null ? null : reading.item();
+    }
+
+    static Reading inspect(ItemStack stack) {
         NbtCompound tag = stack.getNbt();
         if (stack.getItem() instanceof net.minecraft.item.BlockItem
                 || stack.isEmpty()
@@ -113,32 +82,87 @@ final class ItemReader {
         if (tag.getDouble("CustomModelData") != cmd
                 || !id.getNamespace().equals("minecraft")
                 || !CatalogModels.contains(id.getPath(), cmd)) return null;
-        return parseDisplay(id.getPath(), cmd, tag.getCompound("display"));
+        return parse(id.getPath(), cmd, tag.getCompound("display"), tag);
     }
 
     static ArchiveItem parseDisplay(String material, int cmd, NbtCompound display) {
-        String name = literal(display.getString("Name"), true);
-        if (!safeName(name)) name = "";
+        var reading = parse(material, cmd, display, new NbtCompound());
+        return reading == null ? null : reading.item();
+    }
+
+    private static String field(NbtCompound obj, String key) {
+        String raw = obj.getString(key).strip();
+        if (raw.length() > 2048) return "";
+        return raw.startsWith("{") || raw.startsWith("\"")
+                ? literal(raw, false)
+                : ItemText.strip(raw);
+    }
+
+    static Reading parse(String material, int cmd, NbtCompound display, NbtCompound tag) {
+        var main = ItemText.parse(display.getString("Name"));
+        var title = main.title(true);
+        String name = title.name();
         Long price = null;
-        String rarity = "";
-        String collection = "";
+        String rarity = title.badge(), collection = "";
+        boolean legacyLabel = false;
+        for (var source : new NbtCompound[] {display, tag}) {
+            if (name.isEmpty()) {
+                for (String key : new String[] {"ItemName", "CustomName", "item_name"}) {
+                    String candidate = field(source, key);
+                    if (safeName(candidate)) {
+                        name = candidate;
+                        break;
+                    }
+                }
+            }
+            String explicit = field(source, "Rarity");
+            if (!Rarity.canonical(explicit).isEmpty()) rarity = Rarity.canonical(explicit);
+            String label = field(source, "Collection");
+            if (collection.isEmpty() && safeCollection(label)) collection = label;
+        }
         NbtList lore = display.getList("Lore", NbtElement.STRING_TYPE);
         for (int i = 0; i < Math.min(lore.size(), 64); i++) {
-            String line = literal(lore.getString(i), false).replaceFirst("^❙\\s*", "");
+            String line = literal(lore.getString(i), false);
+            if (line.startsWith("❙")) line = line.substring(1).strip();
             if (collection.isEmpty()) collection = collectionLabel(line);
+            if (name.isEmpty()) {
+                var named = TAG_NAME.matcher(line);
+                if (named.matches() && safeName(named.group(1))) name = named.group(1);
+            }
             Matcher match = PRICE.matcher(line);
             if (match.matches()) {
                 long n = Long.parseLong(match.group(1).replaceAll("[^0-9]", ""));
                 if (n <= 1000000000000L) price = n;
             }
+            var tagged = TAG_RARITY.matcher(line);
+            boolean label = tagged.matches();
+            if (label) line = tagged.group(1);
             if (line.startsWith("[") && line.endsWith("]") && line.length() > 2) {
-                String label = line.substring(1, line.length() - 1);
-                String known = Rarity.canonical(label);
-                if (!known.isEmpty()) rarity = known;
+                line = line.substring(1, line.length() - 1);
+                label = true;
+            }
+            if (label) {
+                String value = Rarity.canonical(line);
+                if (!value.isEmpty()) rarity = value;
+                else if (!Rarity.inCatalog(line).isEmpty()) legacyLabel = true;
             }
         }
-        if (name.isEmpty() && price == null && collection.isEmpty() && rarity.isEmpty())
-            return null;
-        return new ArchiveItem(material, cmd, name, price, rarity, collection);
+        if (rarity.isEmpty()) rarity = Rarity.canonical(collection);
+        var catalog = ArchiveSyncClient.catalog();
+        if (catalog != null) {
+            String key = material + ":" + cmd;
+            if (name.isEmpty()) name = catalog.baseName(key);
+            if (rarity.isEmpty()) rarity = catalog.knownRarity(key);
+        }
+        boolean inferred =
+                !legacyLabel
+                        && rarity.isEmpty()
+                        && WEARABLE.contains(material)
+                        && !title.inferred().isEmpty();
+        if (inferred) rarity = title.inferred();
+        var item = new ArchiveItem(material, cmd, name, price, rarity, collection);
+        return item.useful() || ItemText.technical(main.text(false))
+                ? new Reading(item, inferred)
+                : null;
     }
 }

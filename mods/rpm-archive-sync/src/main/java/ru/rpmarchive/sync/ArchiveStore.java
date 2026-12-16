@@ -44,9 +44,9 @@ final class ArchiveStore implements AutoCloseable {
             List<ArchiveItem> sent,
             List<String> confirmed) {}
 
-    private record Observation(String server, ArchiveItem item) {}
+    private record Observation(String server, ArchiveItem item, boolean inferred) {}
 
-    private record Seen(String server, ArchiveItem item, long at, long count) {}
+    private record Seen(String server, ArchiveItem item, long at, long count, boolean inferred) {}
 
     static final int LIMIT = 100_000;
     private static final int MAX_INCOMING = 8192;
@@ -117,9 +117,13 @@ final class ArchiveStore implements AutoCloseable {
         }
     }
 
-    synchronized void offer(String server, ArchiveItem item) {
+    void offer(String server, ArchiveItem item) {
+        offer(server, item, false);
+    }
+
+    synchronized void offer(String server, ArchiveItem item, boolean inferred) {
         if (closed || incoming.size() >= MAX_INCOMING) return;
-        var id = new Observation(server, item);
+        var id = new Observation(server, item, inferred);
         incoming.compute(
                 id,
                 (key, old) ->
@@ -127,7 +131,8 @@ final class ArchiveStore implements AutoCloseable {
                                 server,
                                 item,
                                 System.currentTimeMillis(),
-                                old == null ? 1 : old.count + 1));
+                                old == null ? 1 : old.count + 1,
+                                inferred));
         if (scheduled.compareAndSet(false, true))
             CompletableFuture.delayedExecutor(200, TimeUnit.MILLISECONDS)
                     .execute(
@@ -154,12 +159,14 @@ final class ArchiveStore implements AutoCloseable {
                 String fingerprint =
                         CacheFiles.digest(new com.google.gson.Gson().toJson(seen.item));
                 boolean sent = hashes.contains(fingerprint) || shared.contains(fingerprint);
-                old = Finding.first(seen.server, seen.item, seen.at, sent);
+                old = Finding.first(seen.server, seen.item, seen.at, sent, seen.inferred);
                 rows.put(
                         key,
-                        seen.count == 1 ? old : old.observe(seen.item, seen.at, seen.count - 1));
+                        seen.count == 1
+                                ? old
+                                : old.observe(seen.item, seen.at, seen.count - 1, seen.inferred));
                 session++;
-            } else rows.put(key, old.observe(seen.item, seen.at, seen.count));
+            } else rows.put(key, old.observe(seen.item, seen.at, seen.count, seen.inferred));
         }
         dirty |= !events.isEmpty();
         persist();
@@ -200,6 +207,7 @@ final class ArchiveStore implements AutoCloseable {
                 oldHashes.putAll(state.oldHashes);
             }
             migrate(servers);
+            reconcileReceipts();
             publish(true, status);
             persist();
         } catch (IOException | RuntimeException e) {
@@ -270,7 +278,7 @@ final class ArchiveStore implements AutoCloseable {
     }
 
     private void migrateItem(String scope, ArchiveItem raw, boolean sent) {
-        if (raw == null || !raw.valid()) return;
+        if (raw == null || !raw.storable()) return;
         var item = raw.normalized();
         if (scope.equals(Finding.LEGACY)) {
             boolean identical = false;
@@ -366,8 +374,31 @@ final class ArchiveStore implements AutoCloseable {
                 });
     }
 
+    // One target catalog can serve several RPM hosts. A receipt covers a subset of the
+    // acknowledged fields but never a new price, name, collection or rarity.
+    private void reconcileReceipts() {
+        Map<String, List<ArchiveItem>> known = new HashMap<>();
+        for (var row : rows.values())
+            if (row.processed() != null) {
+                var values = known.computeIfAbsent(row.item().key(), k -> new ArrayList<>());
+                if (!values.contains(row.processed())) values.add(row.processed());
+            }
+        for (var entry : rows.entrySet()) {
+            var row = entry.getValue();
+            if (row.done() || !row.item().useful()) continue;
+            for (var receipt : known.getOrDefault(row.item().key(), List.of())) {
+                if (receipt.covers(row.item())) {
+                    entry.setValue(row.acknowledge(receipt));
+                    dirty = true;
+                    break;
+                }
+            }
+        }
+    }
+
     private void persist() {
         if (!dirty) return;
+        reconcileReceipts();
         try {
             if (Files.exists(file()) && (!Files.exists(backup()) || writes % 12 == 0))
                 CacheFiles.atomic(

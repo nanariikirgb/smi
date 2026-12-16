@@ -19,8 +19,10 @@ final class SettingsScreen extends ArchiveScreen {
         initial.menuKey(),
         initial.ui().cacheKey(),
         initial.ui().settingsKey(),
-        initial.ui().detailKey()
+        initial.ui().detailKey(),
+        initial.ui().nbtKey() == initial.menuKey() ? -1 : initial.ui().nbtKey()
     };
+    private int delay = initial.ui().deliveryDelay();
     private int binding = -1;
     private int section;
     private int serverIndex;
@@ -44,7 +46,7 @@ final class SettingsScreen extends ArchiveScreen {
                         : initial.ui().accent();
         return new UiPreferences(
                 theme, color, scale, size, animation, effects, borders, grid, keys[1], keys[2],
-                keys[3]);
+                keys[3], keys[4], delay);
     }
 
     SettingsScreen(Screen parent) {
@@ -56,18 +58,17 @@ final class SettingsScreen extends ArchiveScreen {
         int w = Math.min(width - 20, 420), x = (width - w) / 2, tab = w / 4;
         for (int i = 0; i < 4; i++) {
             int index = i;
-            button(
-                                    List.of("Сбор и API", "Серверы", "Интерфейс", "Клавиши").get(i),
-                                    x + tab * i,
-                                    32,
-                                    tab - 2,
-                                    () -> {
-                                        section = index;
-                                        binding = -1;
-                                        clearAndInit();
-                                    })
-                            .active =
-                    section != i;
+            nav(
+                    List.of("Сбор и API", "Серверы", "Интерфейс", "Клавиши").get(i),
+                    x + tab * i,
+                    32,
+                    tab - 2,
+                    section == i,
+                    () -> {
+                        section = index;
+                        binding = -1;
+                        clearAndInit();
+                    });
         }
         if (section == 0) {
             button(
@@ -94,6 +95,17 @@ final class SettingsScreen extends ArchiveScreen {
                     (value, start) ->
                             OrderedText.styledForwardsVisitedString(
                                     "•".repeat(value.length()), Style.EMPTY));
+        }
+        if (section == 0) {
+            button(
+                    "RPM Delivery   /   Интервал " + delay + " с",
+                    x,
+                    138,
+                    w,
+                    () -> {
+                        delay = step(delay, 2, 15, 1);
+                        clearAndInit();
+                    });
         }
         if (section == 1) {
             button("‹", x, 58, 30, () -> move(-1));
@@ -182,15 +194,21 @@ final class SettingsScreen extends ArchiveScreen {
                     });
         }
         if (section == 3) {
-            var labels = List.of("Главная", "Кэш", "Настройки", "Подробности под курсором");
-            for (int i = 0; i < 4; i++) {
+            var labels =
+                    List.of(
+                            "Главная",
+                            "Кэш",
+                            "Настройки",
+                            "Карточка под курсором",
+                            "Полный NBT предмета");
+            for (int i = 0; i < keys.length; i++) {
                 int index = i;
                 button(
                         binding == i
                                 ? "Нажмите клавишу · Esc отмена"
                                 : labels.get(i) + " · " + keyName(keys[i]),
                         x,
-                        57 + i * 23,
+                        55 + i * 21,
                         w,
                         () -> {
                             binding = index;
@@ -269,7 +287,9 @@ final class SettingsScreen extends ArchiveScreen {
                             grid,
                             keys[1],
                             keys[2],
-                            keys[3]);
+                            keys[3],
+                            keys[4],
+                            delay);
             var next =
                     new ArchiveConfig(
                             enabled,
@@ -324,7 +344,7 @@ final class SettingsScreen extends ArchiveScreen {
                     width - 20,
                     muted());
         if (section == 3)
-            line(ctx, "Backspace снимает дополнительное назначение.", 10, 152, width - 20, muted());
+            line(ctx, "Backspace снимает дополнительное назначение.", 10, 163, width - 20, muted());
         super.render(ctx, mx, my, delta);
         feedback(ctx);
     }

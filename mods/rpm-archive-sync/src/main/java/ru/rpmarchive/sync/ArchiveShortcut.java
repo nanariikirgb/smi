@@ -25,11 +25,14 @@ public final class ArchiveShortcut {
 
     public static boolean onKey(
             MinecraftClient client, long window, int key, int action, int modifiers) {
-        if (action != GLFW.GLFW_PRESS || window != client.getWindow().getHandle()) return false;
+        if (window != client.getWindow().getHandle()) return false;
+        if (action != GLFW.GLFW_PRESS) return action == GLFW.GLFW_REPEAT && NbtViewer.showing();
         if (client.currentScreen instanceof SettingsScreen settings && settings.capturingKey()) {
             settings.chooseKey(key);
             return true;
         }
+        if (NbtViewer.onKey(client, key, modifiers)) return true;
+        if (DeliveryRun.active()) DeliveryRun.abort("Остановлено с клавиатуры");
         int chord =
                 GLFW.GLFW_MOD_SHIFT
                         | GLFW.GLFW_MOD_ALT
@@ -39,7 +42,23 @@ public final class ArchiveShortcut {
                 || client.getOverlay() != null
                 || client.getNetworkHandler() == null) return false;
         ArchiveConfig config = ArchiveSyncClient.settings();
-        if (key == config.ui().detailKey()
+        if (key > 0
+                && key == config.ui().nbtKey()
+                && key != config.menuKey()
+                && !(client.currentScreen != null
+                        && client.currentScreen.getFocused()
+                                instanceof net.minecraft.client.gui.widget.TextFieldWidget)) {
+            if (client.currentScreen
+                    instanceof net.minecraft.client.gui.screen.ingame.HandledScreen<?>) {
+                var slot =
+                        ((ru.rpmarchive.sync.mixin.HandledScreenAccess) client.currentScreen)
+                                .rpmArchiveFocusedSlot();
+                if (slot != null && slot.hasStack()) return NbtViewer.show(client, slot.getStack());
+            } else if (client.currentScreen == null && client.player != null)
+                return NbtViewer.show(client, client.player.getMainHandStack());
+        }
+        if (key > 0
+                && key == config.ui().detailKey()
                 && client.currentScreen
                         instanceof net.minecraft.client.gui.screen.ingame.HandledScreen<?>) {
             var slot =

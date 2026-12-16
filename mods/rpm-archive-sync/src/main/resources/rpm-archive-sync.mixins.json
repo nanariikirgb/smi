@@ -6,7 +6,7 @@
   "client": [
     "ClientPlayNetworkHandlerMixin",
     "MinecraftClientMixin",
-    "KeyboardMixin", "PauseMenuMixin", "HandledScreenAccess"
+    "KeyboardMixin", "PauseMenuMixin", "HandledScreenAccess", "MouseMixin", "ScreenMixin"
   ],
   "injectors": { "defaultRequire": 1 }
 }

@@ -12,7 +12,7 @@ public record ArchiveItem(
         String rarity,
         String collection) {
     public ArchiveItem {
-        if (name == null) name = "";
+        if (name == null || ItemText.technical(name)) name = "";
         if (rarity == null) rarity = "";
         if (collection == null) collection = "";
     }
@@ -35,10 +35,26 @@ public record ArchiveItem(
                 collection.strip());
     }
 
+    ArchiveItem withRarity(String value) {
+        return new ArchiveItem(material, customModelData, name, price, value, collection);
+    }
+
+    boolean covers(ArchiveItem other) {
+        return key().equals(other.key())
+                && conflicts(other).isEmpty()
+                && (!name.isEmpty() || other.name.isEmpty())
+                && (price != null || other.price == null)
+                && (!rarity.isEmpty() || other.rarity.isEmpty())
+                && (!collection.isEmpty() || other.collection.isEmpty());
+    }
+
     boolean valid() {
+        return useful() && storable();
+    }
+
+    boolean storable() {
         return material != null
                 && CatalogModels.contains(material, customModelData)
-                && useful()
                 && (name.isEmpty() || ItemReader.safeName(name))
                 && (price == null || price >= 0 && price <= 1_000_000_000_000L)
                 && (rarity.isEmpty() || !Rarity.canonical(rarity).isEmpty())
