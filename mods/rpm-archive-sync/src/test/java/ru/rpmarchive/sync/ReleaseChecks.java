@@ -10,11 +10,12 @@ import java.util.*;
 final class ReleaseChecks {
     static void run() throws Exception {
         titles();
+        prices();
         route();
         restart();
         System.out.println(
                 "PASS 2.1 names, colors, rarity precedence, session restart, catalog persistence"
-                    + " and RPMDelivery menus");
+                        + " and RPMDelivery menus");
     }
 
     private static ItemReader.Reading read(String material, String json, String... lore) {
@@ -24,6 +25,99 @@ final class ReleaseChecks {
         for (String text : lore) lines.add(NbtString.of(CacheFiles.JSON.toJson(text)));
         d.put("Lore", lines);
         return ItemReader.parse(material, 1, d, new NbtCompound());
+    }
+
+    private static void prices() throws Exception {
+        String name = "\"§6Куртка\"";
+        String standard = "❙ §bСТАНДАРТНАЯ цена: §f350.000$";
+        String plain = "Цена: 900.000$";
+        var a = read("paper", name, standard, plain);
+        var b = read("paper", name, plain, standard);
+        var market = read("paper", name, plain);
+        var zero = read("paper", name, "Стандартная цена: 0$", plain);
+        assert a.equals(b) && a.standardPrice() && a.item().price() == 350000L;
+        assert market.item().price() == 900000L && !market.standardPrice();
+        assert zero.item().price() == 0 && zero.standardPrice();
+        assert read("paper", name, plain, "Стандартная цена: неизвестна").equals(market);
+        assert read("paper", name, "Стандартная цена: 1000000000001$", plain).equals(market);
+        assert read("paper", name, "Государственная цена: 45.000$").item().price() == 45000L;
+        var wire = JsonParser.parseString(CacheFiles.JSON.toJson(a.item())).getAsJsonObject();
+        assert wire.keySet()
+                .equals(
+                        Set.of(
+                                "name",
+                                "price",
+                                "material",
+                                "customModelData",
+                                "collection",
+                                "rarity"));
+        String server = ArchiveConfig.DEFAULT.servers().get(0);
+        var initial = Finding.first(server, market, 1, true);
+        var conflicting = initial.observe(market.item().withPrice(42L), 2, 1);
+        assert conflicting.conflict();
+        var upgraded = conflicting.observe(a, 3, 1);
+        assert upgraded.hasStandardPrice()
+                && upgraded.item().equals(a.item())
+                && !upgraded.conflict()
+                && !upgraded.done();
+        assert upgraded.original().equals(a.item());
+        var again = upgraded.acknowledge(a.item()).observe(market, 4, 1);
+        assert again.done() && !again.conflict() && again.item().equals(a.item());
+        assert again.observe(zero, 5, 1).conflict();
+        var manual = initial.resolve(market.item().withPrice(123L), true).observe(a, 2, 1);
+        assert manual.item().price() == 123L && !manual.hasStandardPrice();
+        assert manual.resolve(manual.original(), false).hasStandardPrice();
+        assert upgraded.merge(initial).item().equals(a.item())
+                && !initial.merge(upgraded).conflict();
+        var legacy = JsonParser.parseString(CacheFiles.JSON.toJson(initial)).getAsJsonObject();
+        legacy.remove("standardPrice");
+        assert CacheFiles.JSON
+                .fromJson(legacy, Finding.class)
+                .observe(a, 3, 1)
+                .item()
+                .equals(a.item());
+        var mixed =
+                initial.observe(read("paper", "\"§6Пальто\"", "Цена: 32$"), 2, 1).observe(a, 3, 1);
+        assert mixed.conflict() && mixed.alternatives().get(0).price() == null;
+        var dir = Files.createTempDirectory("rpm-standard");
+        try (var store = new ArchiveStore(dir, ArchiveConfig.DEFAULT)) {
+            ArchiveChecks.until(() -> store.view().ready());
+            store.offer(server, market);
+            store.offer(server, a);
+            ArchiveChecks.until(
+                    () ->
+                            store.view().items().size() == 1
+                                    && store.view().items().get(0).count() == 2);
+            assert store.view().items().get(0).hasStandardPrice();
+            for (boolean csv : new boolean[] {true, false}) {
+                var file = dir.resolve(csv ? "prices.csv" : "prices.json");
+                ArchiveTransfer.export(file, List.of(upgraded), csv, store.endpointId());
+                var result = ArchiveTransfer.inspect(file, List.of(initial), store.endpointId());
+                assert result.conflicts() == 0 && result.items().get(0).equals(upgraded);
+                if (csv) {
+                    var old =
+                            Files.readAllLines(file).stream()
+                                    .map(s -> s.substring(0, s.lastIndexOf(',')))
+                                    .toList();
+                    Files.write(file, old);
+                    assert !ArchiveTransfer.inspect(file, List.of(), store.endpointId())
+                            .items()
+                            .get(0)
+                            .standardPrice();
+                }
+            }
+        }
+        Thread.sleep(300);
+        try (var store = new ArchiveStore(dir, ArchiveConfig.DEFAULT)) {
+            ArchiveChecks.until(() -> store.view().ready());
+            store.offer(server, market);
+            ArchiveChecks.until(() -> store.view().items().get(0).count() == 3);
+            var row = store.view().items().get(0);
+            assert row.item().equals(a.item()) && !row.conflict() && row.hasStandardPrice();
+        }
+        System.out.println(
+                "PASS standard price priority, zero, malformed lines, legacy cache, imports, manual"
+                    + " edits, persistence and API fields");
     }
 
     private static void titles() {
@@ -129,7 +223,7 @@ final class ReleaseChecks {
         var legacy =
                 CacheFiles.JSON.fromJson(
                         "{\"material\":\"paper\",\"customModelData\":1,\"name\":\"t448 ·"
-                            + " 448\",\"price\":10}",
+                                + " 448\",\"price\":10}",
                         ArchiveItem.class);
         assert legacy.name().isEmpty() && legacy.valid();
         assert new ArchiveItem("paper", 1, "Книга", null, "", "")

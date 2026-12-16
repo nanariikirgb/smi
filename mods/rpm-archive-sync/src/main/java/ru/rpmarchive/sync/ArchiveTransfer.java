@@ -24,7 +24,8 @@ final class ArchiveTransfer {
                     "alternatives",
                     "edited",
                     "catalog",
-                    "inferred");
+                    "inferred",
+                    "standardPrice");
 
     record Document(int version, String catalog, List<Finding> items) {}
 
@@ -61,7 +62,8 @@ final class ArchiveTransfer {
                                             CacheFiles.JSON.toJson(row.alternatives()),
                                             Boolean.toString(row.edited()),
                                             catalog,
-                                            Boolean.toString(row.inferred())));
+                                            Boolean.toString(row.inferred()),
+                                            Boolean.toString(row.standardPrice())));
                         }
                     }
                 });
@@ -116,10 +118,7 @@ final class ArchiveTransfer {
                 var old = known.get(row.id());
                 if (old == null) added++;
                 else already++;
-                if (row.conflict()
-                        || old != null
-                                && (!old.item().conflicts(row.item()).isEmpty() || old.conflict()))
-                    conflicts++;
+                if ((old == null ? row : old.merge(row)).conflict()) conflicts++;
             }
             if ((long) existing.size() + added > ArchiveStore.LIMIT)
                 throw new IOException("Кэш не вместит все записи");
@@ -164,7 +163,9 @@ final class ArchiveTransfer {
             throw new IOException("Размер файла превышает лимит");
         try (var reader = Files.newBufferedReader(path)) {
             var header = parse(reader.readLine());
-            if (!HEADER.equals(header) && !HEADER.subList(0, 15).equals(header))
+            if (header.size() < 15
+                    || header.size() > HEADER.size()
+                    || !HEADER.subList(0, header.size()).equals(header))
                 throw new IOException("Неизвестный заголовок CSV");
             for (String line; (line = reader.readLine()) != null; ) {
                 var f = parse(line);
@@ -194,7 +195,8 @@ final class ArchiveTransfer {
                                 Long.parseLong(f.get(9)),
                                 List.copyOf(variants),
                                 Boolean.parseBoolean(f.get(13)),
-                                f.size() > 15 && Boolean.parseBoolean(f.get(15))));
+                                f.size() > 15 && Boolean.parseBoolean(f.get(15)),
+                                f.size() > 16 && Boolean.parseBoolean(f.get(16))));
             }
         }
         return rows;

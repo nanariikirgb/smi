@@ -35,6 +35,10 @@ public record ArchiveItem(
                 collection.strip());
     }
 
+    ArchiveItem withPrice(Long value) {
+        return new ArchiveItem(material, customModelData, name, value, rarity, collection);
+    }
+
     ArchiveItem withRarity(String value) {
         return new ArchiveItem(material, customModelData, name, price, value, collection);
     }

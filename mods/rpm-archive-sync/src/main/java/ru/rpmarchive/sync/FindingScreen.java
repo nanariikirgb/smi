@@ -225,6 +225,7 @@ final class FindingScreen extends ArchiveScreen {
             line(
                     ctx,
                     status(row).text
+                            + (row.hasStandardPrice() ? " · стандартная цена" : "")
                             + (row.inferred() ? " · редкость по цвету" : "")
                             + (row.conflict()
                                     ? " · вариантов: " + (row.alternatives().size() + 1)

@@ -264,6 +264,6 @@ public final class ArchiveSyncClient implements ClientModInitializer {
             }
             if (item.equals(playerSlots.put(playerSlot, item))) return;
         }
-        if (item != null && store != null) store.offer(server, item.item(), item.inferred());
+        if (item != null && store != null) store.offer(server, item);
     }
 }

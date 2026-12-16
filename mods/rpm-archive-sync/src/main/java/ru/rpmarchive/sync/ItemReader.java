@@ -10,7 +10,7 @@ import java.util.regex.*;
 final class ItemReader {
     private static final Pattern PRICE =
             Pattern.compile(
-                    "(?iu)^(?:(?:стандартная|государственная|гос\\.?)\\s+)?цена\\s*:\\s*([0-9]{1,13}|[0-9]{1,3}(?:["
+                    "(?iuU)^(?:(?:(стандартная)|государственная|гос\\.?)\\s+)?цена\\s*:\\s*([0-9]{1,13}|[0-9]{1,3}(?:["
                         + " .,_\\u00a0\\u202f][0-9]{3}){1,4})\\s*\\$?$");
     private static final Pattern COLLECTION =
             Pattern.compile("(?iu)^коллекция(?:\\s*[:—-]\\s*|\\s+)[«\"“]?([^«»\"“”]+?)[»\"”]?$");
@@ -47,7 +47,7 @@ final class ItemReader {
         return ItemText.parse(json).text(styled);
     }
 
-    record Reading(ArchiveItem item, boolean inferred) {}
+    record Reading(ArchiveItem item, boolean inferred, boolean standardPrice) {}
 
     static boolean safeName(String name) {
         return name != null
@@ -103,6 +103,7 @@ final class ItemReader {
         var title = main.title(true);
         String name = title.name();
         Long price = null;
+        boolean standardPrice = false;
         String rarity = title.badge(), collection = "";
         boolean legacyLabel = false;
         for (var source : new NbtCompound[] {display, tag}) {
@@ -131,8 +132,12 @@ final class ItemReader {
             }
             Matcher match = PRICE.matcher(line);
             if (match.matches()) {
-                long n = Long.parseLong(match.group(1).replaceAll("[^0-9]", ""));
-                if (n <= 1000000000000L) price = n;
+                boolean standard = match.group(1) != null;
+                long n = Long.parseLong(match.group(2).replaceAll("[^0-9]", ""));
+                if (n <= 1000000000000L && (!standardPrice || standard)) {
+                    price = n;
+                    standardPrice = standard;
+                }
             }
             var tagged = TAG_RARITY.matcher(line);
             boolean label = tagged.matches();
@@ -162,7 +167,7 @@ final class ItemReader {
         if (inferred) rarity = title.inferred();
         var item = new ArchiveItem(material, cmd, name, price, rarity, collection);
         return item.useful() || ItemText.technical(main.text(false))
-                ? new Reading(item, inferred)
+                ? new Reading(item, inferred, standardPrice)
                 : null;
     }
 }

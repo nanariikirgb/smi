@@ -44,9 +44,9 @@ final class ArchiveStore implements AutoCloseable {
             List<ArchiveItem> sent,
             List<String> confirmed) {}
 
-    private record Observation(String server, ArchiveItem item, boolean inferred) {}
+    private record Observation(String server, ItemReader.Reading reading) {}
 
-    private record Seen(String server, ArchiveItem item, long at, long count, boolean inferred) {}
+    private record Seen(String server, ItemReader.Reading reading, long at, long count) {}
 
     static final int LIMIT = 100_000;
     private static final int MAX_INCOMING = 8192;
@@ -118,21 +118,20 @@ final class ArchiveStore implements AutoCloseable {
     }
 
     void offer(String server, ArchiveItem item) {
-        offer(server, item, false);
+        offer(server, new ItemReader.Reading(item, false, false));
     }
 
-    synchronized void offer(String server, ArchiveItem item, boolean inferred) {
+    synchronized void offer(String server, ItemReader.Reading reading) {
         if (closed || incoming.size() >= MAX_INCOMING) return;
-        var id = new Observation(server, item, inferred);
+        var id = new Observation(server, reading);
         incoming.compute(
                 id,
                 (key, old) ->
                         new Seen(
                                 server,
-                                item,
+                                reading,
                                 System.currentTimeMillis(),
-                                old == null ? 1 : old.count + 1,
-                                inferred));
+                                old == null ? 1 : old.count + 1));
         if (scheduled.compareAndSet(false, true))
             CompletableFuture.delayedExecutor(200, TimeUnit.MILLISECONDS)
                     .execute(
@@ -150,23 +149,21 @@ final class ArchiveStore implements AutoCloseable {
         }
         if (!view.ready()) return;
         for (var seen : events) {
-            String key = seen.server + "\n" + seen.item.key();
+            String key = seen.server + "\n" + seen.reading.item().key();
             Finding old = rows.get(key);
             if (old == null && rows.size() >= LIMIT) continue;
             if (old == null) {
                 var hashes = oldHashes.getOrDefault(seen.server, Set.of());
                 var shared = oldHashes.getOrDefault(Finding.LEGACY, Set.of());
                 String fingerprint =
-                        CacheFiles.digest(new com.google.gson.Gson().toJson(seen.item));
+                        CacheFiles.digest(new com.google.gson.Gson().toJson(seen.reading.item()));
                 boolean sent = hashes.contains(fingerprint) || shared.contains(fingerprint);
-                old = Finding.first(seen.server, seen.item, seen.at, sent, seen.inferred);
+                old = Finding.first(seen.server, seen.reading, seen.at, sent);
                 rows.put(
                         key,
-                        seen.count == 1
-                                ? old
-                                : old.observe(seen.item, seen.at, seen.count - 1, seen.inferred));
+                        seen.count == 1 ? old : old.observe(seen.reading, seen.at, seen.count - 1));
                 session++;
-            } else rows.put(key, old.observe(seen.item, seen.at, seen.count, seen.inferred));
+            } else rows.put(key, old.observe(seen.reading, seen.at, seen.count));
         }
         dirty |= !events.isEmpty();
         persist();
