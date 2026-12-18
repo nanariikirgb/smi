@@ -64,7 +64,7 @@ final class ItemReader {
         if (tag.getDouble("CustomModelData") != cmd || !id.getNamespace().equals("minecraft")
                 || !CatalogModels.contains(id.getPath(), cmd)) return null;
         NbtCompound display = tag.getCompound("display");
-        String name = literal(display.getString("Name"), true);
+        String name = literal(display.getString("Name"), true).replaceAll("\\p{Co}", "").strip();
         if (name.length() < 2 || name.length() > 100 || PRIVATE.matcher(name).find()) name = "";
         Long price = null;
         String rarity = "";
