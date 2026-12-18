@@ -16,6 +16,7 @@ button:not(:disabled){transition:background .15s,transform .12s,border-color .15
 .history{background:#191a24;border:1px solid #39374a;border-radius:10px;padding:12px}
 @media(max-width:650px){.submission{grid-template-columns:1fr}.compare-line{grid-template-columns:1fr}.toolbar{gap:5px}header{position:static}}
 @media(prefers-reduced-motion:reduce){button{transition:none!important;transform:none!important}}
+.compare-old.source-manual{color:#facc15;background:#facc1512}.compare-old.source-resource{color:#93c5fd;background:#3b82f612}.compare-old.source-inspector{color:#d8b4fe;background:#a855f712}.compare-old.source-missing,.compare-new.source-missing{color:#a1a1aa;background:#a1a1aa12}.compare-new.source-proposed{color:#86efac;background:#22c55e12}.compare-source{display:block;font-size:11px;margin-top:4px;opacity:.85}.compare-conflict .compare-source{color:#fca5a5}
 </style></head><body><header><b>SMI SOUTH / ADMIN</b><nav><a href="https://nanariikirgb.github.io/smi/">Каталог</a> · <a href="/?edit=1">Редактор</a></nav></header><main>
 <section class="panel login" id="loginView"><h1>Вход</h1><p>Панель модерации каталога.</p><form id="loginForm"><label for="password">Пароль администратора</label><input id="password" type="password" autocomplete="current-password" required><button class="primary" id="loginButton">Войти</button><div id="loginStatus" role="status" class="status"></div></form></section>
 <section id="adminView" hidden><h1>Модерация каталога</h1>
@@ -105,7 +106,18 @@ function card(row, fromGame = false) {
     if (evidence) body.append(evidence);
   }
   const price = row.suggestedPrice;
-  const compare=el('section','compare-fields');compare.append(el('strong','','Изменения данных'),el('p','meta','Текущие ручные записи каталога → предложенные или одобренные значения. Исходные характеристики ресурс-пака здесь не показаны.'));for(const [key,label,proposed] of [['name','Название',row.approvedName||row.name],['price','Гос. цена',row.status==='approved'?row.price:row.suggestedPrice],['rarity','Редкость',row.status==='approved'?row.rarity:row.suggestedRarity],['collection','Коллекция',row.approvedCollection||row.collection]]){const old=row.currentCatalog?.[key];const val=v=>v==null||v===''?'—':key==='price'?formatPrice(v):String(v);const line=el('div','compare-line');line.append(el('span','',label),el('span','compare-old',val(old)),el('span','compare-new',val(proposed)));compare.append(line)}body.append(compare);
+  const compare=el('section','compare-fields');compare.append(el('strong','','Изменения данных'),el('p','meta','Текущие данные → предложенные значения. Цвет и подпись обозначают источник.'));
+  const sourceLabels={manual:'Вручную',resource:'Ресурс-пак',inspector:'Item Inspector',missing:'Нет данных'};
+  for(const [key,label,proposed] of [['name','Название',row.approvedName||row.name],['price','Гос. цена',row.status==='approved'?row.price:row.suggestedPrice],['rarity','Редкость',row.status==='approved'?row.rarity:row.suggestedRarity],['collection','Коллекция',row.approvedCollection||row.collection]]){
+   const old=row.currentCatalog?.[key],source=row.currentSources?.[key]||'missing';
+   const val=v=>v==null||v===''?'—':key==='price'?formatPrice(v):String(v);
+   const norm=v=>String(v??'').trim().toLowerCase(),present=proposed!=null&&proposed!=='',same=present&&norm(old)===norm(proposed),conflict=present&&old!=null&&old!==''&&!same;
+   const line=el('div','compare-line'),before=el('div','compare-old source-'+source,val(old)),after=el('div','compare-new '+(!present?'source-missing':same?'source-missing':'source-proposed'),val(proposed));
+   before.append(el('small','compare-source',sourceLabels[source]||sourceLabels.missing));
+   after.append(el('small','compare-source',!present?'Не предложено':same?'Без изменений':conflict?'Новое значение · конфликт':'Новое значение'));
+   if(conflict)after.classList.add('compare-conflict');
+   line.append(el('span','',label),before,after);compare.append(line);
+  }body.append(compare);
   const rarity = row.suggestedRarity;
   const priceLabel = fromGame ? 'Гос. цена из Lore' : 'Предложенная цена';
   const rarityLabel = fromGame ? 'Редкость из Lore' : 'Предложенная редкость';
