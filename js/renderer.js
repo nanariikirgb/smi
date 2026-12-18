@@ -1,5 +1,5 @@
 // Preview renderer and model index. Shared state is initialized by core.js and catalog.js.
-const INDEX_VERSION=1,PREVIEW_VERSION=2;
+const INDEX_VERSION=2,PREVIEW_VERSION=2;
 const excluded=new Set(['wooden_shovel','snowball','scute','player_head','iron_nugget','gold_nugget','gold_nugger','fishing_rod','amethyst_shard','crossbow','gold_ingot','iron_ingot']);
 
 async function read(p){try{return JSON.parse(await zip.file(p).async('string'))}catch{return null}}

@@ -1,6 +1,6 @@
 const DB_NAME='rpm-smi-catalog-v1';
 const buildMode=['127.0.0.1','localhost'].includes(location.hostname)&&new URLSearchParams(location.search).get('buildPreviews')==='1';let prebuilt=null;
-let dbPromise,storageFailed=false,packInfo=null,packBuffer=null,extraBuffer=null,zipPromise=null,thumbVersion='',cacheClearing=false;
+let dbPromise,storageFailed=false,packInfo=null,packBuffer=null,zipPromise=null,thumbVersion='',cacheClearing=false;
 function database(){if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{if(!globalThis.indexedDB){reject(Error('IndexedDB unavailable'));return}const req=indexedDB.open(DB_NAME,1);req.onupgradeneeded=()=>{const db=req.result;for(const store of ['state','thumbs'])if(!db.objectStoreNames.contains(store))db.createObjectStore(store)};req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>db.close();resolve(db)};req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('IndexedDB blocked'))}).catch(e=>{console.warn('Local cache unavailable',e);storageFailed=true;return null});return dbPromise}
 async function dbOp(store,mode,fn){if(cacheClearing)return undefined;const db=await database();if(!db)return undefined;try{return await new Promise((resolve,reject)=>{const tx=db.transaction(store,mode);let req=fn(tx.objectStore(store));tx.oncomplete=()=>resolve(req?.result);tx.onerror=()=>reject(tx.error||req?.error);tx.onabort=()=>reject(tx.error||Error('Cache transaction aborted'))})}catch(e){storageFailed=true;console.warn('Local cache operation failed',e);return undefined}}
 const cacheGet=(store,key)=>dbOp(store,'readonly',s=>s.get(key));
@@ -28,24 +28,6 @@ async function getMetadata(path,fallback){
  const [value,pack]=await Promise.all([getBaseMetadata(path,fallback),pending]);
  if(!pack&&inspectorDataPromise===pending)inspectorDataPromise=null;
  return InspectorData.merge(path,value,pack);
-}
-const extraPackPath='data/resourcepack-extra.zip';
-async function extraPack(method='GET'){
- const r=await fetch(extraPackPath,{method,cache:'no-cache',signal:AbortSignal.timeout(15000)});
- if(r.status===404)return {present:false,validator:null,buffer:null};
- if(!r.ok)throw Error('Дополнение: HTTP '+r.status);
- const buffer=method==='HEAD'?null:await r.arrayBuffer();
- if(buffer&&buffer.byteLength>16*1024*1024)throw Error('Слишком большое дополнение');
- return {present:true,validator:fingerprintHeaders(r),buffer};
-}
-function packValidator(base,extra){return !base?null:extra.present?(extra.validator?base+'|extra:'+extra.validator:null):base}
-async function packDigest(buffer,extra){
- const base=await sha256(buffer),extraDigest=extra?await sha256(extra):null;
- return {digest:extra?(base&&extraDigest?await sha256(new TextEncoder().encode(base+':'+extraDigest)):null):base,extraDigest:extra?(extraDigest||'unknown'):null};
-}
-async function downloadPack(showProgress=true){
- const [base,extra]=await Promise.all([downloadBasePack(showProgress),extraPack()]);
- return {...base,extraBuffer:extra.buffer,validator:packValidator(base.validator,extra)};
 }
 // Published builds provide individual immutable model/texture assets. Keep ZIP fallback for legacy deployments.
 async function openPublishedAssets(digest){
@@ -78,49 +60,41 @@ async function unpackLazy(){
  if(zip)return zip;
  if(!zipPromise)zipPromise=(async()=>{
   const published=await openPublishedAssets(packInfo?.digest);if(published){zip=published;return zip}
-  let buffer=packBuffer,extra=extraBuffer;
-  if(!buffer){const record=await cacheGet('state','archive');if(record?.version===packInfo?.version&&record.buffer instanceof ArrayBuffer&&(!packInfo.extraDigest||record.extraBuffer instanceof ArrayBuffer)){buffer=record.buffer;extra=record.extraBuffer||null}}
+  let buffer=packBuffer;
+  if(!buffer){const record=await cacheGet('state','archive');if(record?.version===packInfo?.version&&record.buffer instanceof ArrayBuffer){buffer=record.buffer}}
   if(!buffer){
-   const fresh=await downloadPack(false),identity=await packDigest(fresh.buffer,fresh.extraBuffer);
-   if(packInfo?.digest&&identity.digest!==packInfo.digest)throw Error('Ресурс-пак обновился. Обновите страницу.');
+   const fresh=await downloadBasePack(false),digest=await sha256(fresh.buffer);
+   if(packInfo?.digest&&digest!==packInfo.digest)throw Error('Ресурс-пак обновился. Обновите страницу.');
    if(!packInfo?.digest&&packInfo?.validator&&fresh.validator!==packInfo.validator)throw Error('Ресурс-пак обновился. Обновите страницу.');
-   buffer=fresh.buffer;extra=fresh.extraBuffer;await cachePut('state','archive',{version:packInfo.version,buffer,extraBuffer:extra});
+   buffer=fresh.buffer;await cachePut('state','archive',{version:packInfo.version,buffer});
   }
   if(typeof JSZip==='undefined')throw Error('Библиотека JSZip не загрузилась');
-  const merged=await JSZip.loadAsync(buffer);
-  if(extra){
-   const addition=await JSZip.loadAsync(extra);
-   for(const [name,file] of Object.entries(addition.files)){
-    if(file.dir)continue;
-    if(!name.startsWith('assets/minecraft/')||name.includes('..')||file.unsafeOriginalName&&file.unsafeOriginalName!==name||merged.file(name))throw Error('Недопустимый файл дополнения: '+name);
-    merged.file(name,await file.async('uint8array'),{createFolders:false});
-   }
-  }
-  zip=merged;packBuffer=null;extraBuffer=null;return zip;
+  zip=await JSZip.loadAsync(buffer);
+  packBuffer=null;
+  return zip;
  })().catch(e=>{zipPromise=null;throw e});return zipPromise;
 }
 async function initPack(){
- prebuilt=null;let extra=null;
+ prebuilt=null;
  // The index and images are part of the same published artifact; no archive request is needed on startup.
  if(!buildMode){try{
   const response=await fetch('data/previews/manifest.json',{cache:'no-cache',signal:AbortSignal.timeout(5000)});
   if(response.ok){const m=await response.json();
    if(m.indexVersion===INDEX_VERSION&&m.previewVersion===PREVIEW_VERSION&&/^[a-f0-9]{64}$/.test(m.digest)&&Array.isArray(m.models)&&m.models.length&&Array.isArray(m.ready)&&typeof m.thumbVersion==='string'){
-    prebuilt={...m,keys:new Set(m.ready)};packInfo={indexVersion:INDEX_VERSION,version:m.digest,digest:m.digest,extraDigest:m.extraDigest||null,models:m.models};progress(85,'Готовый каталог получен');return {data:new Map(m.models.map(x=>[x.key,x])),warm:true}
+    prebuilt={...m,keys:new Set(m.ready)};packInfo={indexVersion:INDEX_VERSION,version:m.digest,digest:m.digest,models:m.models};progress(85,'Готовый каталог получен');return {data:new Map(m.models.map(x=>[x.key,x])),warm:true}
    }
   }
  }catch(e){console.warn('Prebuilt previews unavailable',e)}}
  const saved=await cacheGet('state','packInfo');let validator=null,online=true;
- try{extra=await extraPack('HEAD')}catch(e){console.warn('Дополнение недоступно',e)}
- try{const head=await fetch('data/resourcepack.zip',{method:'HEAD',cache:'no-cache',signal:AbortSignal.timeout(10000)});if(!head.ok)throw Error('HEAD '+head.status);if(extra===null)extra=await extraPack('HEAD');validator=packValidator(fingerprintHeaders(head),extra)}catch(e){online=false;console.warn('Archive version check failed',e)}
+ try{const head=await fetch('data/resourcepack.zip',{method:'HEAD',cache:'no-cache',signal:AbortSignal.timeout(10000)});if(!head.ok)throw Error('HEAD '+head.status);validator=fingerprintHeaders(head)}catch(e){online=false;console.warn('Archive version check failed',e)}
  const valid=saved?.indexVersion===INDEX_VERSION&&saved.version&&Array.isArray(saved.models)&&saved.models.length>0;
  if(valid&&((validator&&validator===saved.validator)||!online||(!validator&&Date.now()-Number(saved.checkedAt||0)<86400000))){packInfo=saved;progress(85,online?'Каталог найден в кэше':'Нет связи, используется сохранённый каталог');return {data:new Map(saved.models.map(x=>[x.key,x])),warm:true}}
- let fresh;try{fresh=await downloadPack(true)}catch(e){if(valid){packInfo=saved;progress(85,'Используется сохранённый каталог');return {data:new Map(saved.models.map(x=>[x.key,x])),warm:true}}throw e}
- const identity=await packDigest(fresh.buffer,fresh.extraBuffer),digest=identity.digest;
+ let fresh;try{fresh=await downloadBasePack(true)}catch(e){if(valid){packInfo=saved;progress(85,'Используется сохранённый каталог');return {data:new Map(saved.models.map(x=>[x.key,x])),warm:true}}throw e}
+ const digest=await sha256(fresh.buffer);
  if(valid&&digest&&digest===saved.digest){
-  packInfo={...saved,...identity,validator:validator||fresh.validator,checkedAt:Date.now()};await cachePut('state','archive',{version:packInfo.version,buffer:fresh.buffer,extraBuffer:fresh.extraBuffer});await cachePut('state','packInfo',packInfo);packBuffer=fresh.buffer;extraBuffer=fresh.extraBuffer;return {data:new Map(saved.models.map(x=>[x.key,x])),warm:true}
+  packInfo={...saved,digest,validator:validator||fresh.validator,checkedAt:Date.now()};await cachePut('state','archive',{version:packInfo.version,buffer:fresh.buffer});await cachePut('state','packInfo',packInfo);packBuffer=fresh.buffer;return {data:new Map(saved.models.map(x=>[x.key,x])),warm:true}
  }
- packInfo={indexVersion:INDEX_VERSION,version:digest||randomVersion(),...identity,validator:validator||fresh.validator,checkedAt:Date.now(),models:[]};packBuffer=fresh.buffer;extraBuffer=fresh.extraBuffer;progress(76,'Распаковка архива…');await unpackLazy();const data=await scanModels();if(!data.size)throw Error('В архиве не найдены модели');packInfo.models=[...data.values()];await cachePut('state','archive',{version:packInfo.version,buffer:fresh.buffer,extraBuffer:fresh.extraBuffer});await cachePut('state','packInfo',packInfo);return {data,warm:false}
+ packInfo={indexVersion:INDEX_VERSION,version:digest||randomVersion(),digest,validator:validator||fresh.validator,checkedAt:Date.now(),models:[]};packBuffer=fresh.buffer;progress(76,'Распаковка архива…');await unpackLazy();const data=await scanModels();if(!data.size)throw Error('В архиве не найдены модели');packInfo.models=[...data.values()];await cachePut('state','archive',{version:packInfo.version,buffer:fresh.buffer});await cachePut('state','packInfo',packInfo);return {data,warm:false}
 }
 async function initThumbVersion(assemblyData){const hash=await sha256(new TextEncoder().encode(JSON.stringify(assemblyData)));thumbVersion=packInfo.version+':'+PREVIEW_VERSION+':'+(hash||JSON.stringify(assemblyData));if(prebuilt&&prebuilt.thumbVersion!==thumbVersion)prebuilt=null;const prev=await cacheGet('state','thumbVersion');if(prev!==thumbVersion){await cacheClear('thumbs');await cachePut('state','thumbVersion',thumbVersion)}}
 let runningRenders=0;const renderQueue=[];

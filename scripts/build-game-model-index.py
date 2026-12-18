@@ -35,12 +35,8 @@ def scan(pack):
                     for mat in override.get("items", []):
                         add(mat, override.get("customModelData"), override.get("models", {}).get("parent"))
 
-for filename in ("resourcepack.zip", "resourcepack-extra.zip"):
-    path = root / "data" / filename
-    if filename == "resourcepack-extra.zip" and not path.exists():
-        continue
-    with ZipFile(path) as pack:
-        scan(pack)
+with ZipFile(root / "data/resourcepack.zip") as pack:
+    scan(pack)
 
 by_material = {}
 for (mat, cmd), model in sorted(models.items()):
@@ -49,7 +45,7 @@ for (mat, cmd), model in sorted(models.items()):
     # Materials used for standalone custom items in the RPM catalog. Block items are excluded.
     if mat not in {"apple", "bowl", "cod", "diamond_horse_armor", "emerald", "feather", "flint",
                    "golden_carrot", "golden_chestplate", "golden_horse_armor", "golden_leggings",
-                   "ink_sac", "iron_horse_armor", "paper", "potion", "quartz", "rabbit_foot",
+                   "ink_sac", "iron_leggings", "iron_horse_armor", "paper", "potion", "quartz", "rabbit_foot",
                    "shulker_shell", "stick", "sugar"}:
         continue
     if mat in excluded or (key not in assemblies and (key in wheel_keys or (wheel and int(wheel[1]) in wheel_ids))):
