@@ -272,13 +272,25 @@ public final class ArchiveQueue implements AutoCloseable {
                 incoming.clear();
             }
             for (ArchiveItem item : items) {
-                String key = digest(JSON.toJson(item));
-                if (confirmed.contains(key) || pending.containsKey(key)) continue;
+                var previous = pending.entrySet().stream().filter(e -> e.getValue().material().equals(item.material()) && e.getValue().customModelData() == item.customModelData()).toList();
+                ArchiveItem merged = item;
+                for (var entry : previous) {
+                    ArchiveItem old = entry.getValue();
+                    merged = new ArchiveItem(merged.material(), merged.customModelData(),
+                        merged.name().isBlank() ? old.name() : merged.name(),
+                        merged.price() == null ? old.price() : merged.price(),
+                        merged.rarity().isBlank() ? old.rarity() : merged.rarity(),
+                        merged.collection().isBlank() ? old.collection() : merged.collection());
+                }
+                String key = digest(JSON.toJson(merged));
+                if (pending.containsKey(key)) continue;
+                if (!sending) for (var entry : previous) { pending.remove(entry.getKey()); dirty = true; }
+                if (confirmed.contains(key)) continue;
                 if (pending.size() == LIMIT) {
                     warn("Archive queue full. New items can be recorded when observed again after a sync.");
                     continue;
                 }
-                pending.put(key, item);
+                pending.put(key, merged);
                 dirty = true;
             }
             if (dirty) save();
@@ -300,7 +312,7 @@ public final class ArchiveQueue implements AutoCloseable {
         if (lock == null) lock = lockChannel.tryLock();
         if (lock == null) throw new IOException("Queue is busy");
         Snapshot state = readSnapshot(directory);
-        confirmed.addAll(state.confirmed);
+        if (state.version == 2) confirmed.addAll(state.confirmed); else dirty = true;
         for (ArchiveItem item : state.pending) {
             if (CatalogModels.contains(item.material(), item.customModelData())) pending.put(digest(JSON.toJson(item)), item);
             else dirty = true;
@@ -329,7 +341,7 @@ public final class ArchiveQueue implements AutoCloseable {
         } catch (java.nio.file.NoSuchFileException missing) {
             return new Snapshot(1, List.of(), List.of());
         }
-        if (state == null || state.version != 1 || state.confirmed == null || state.pending == null
+        if (state == null || (state.version != 1 && state.version != 2) || state.confirmed == null || state.pending == null
                 || state.confirmed.size() > LIMIT || state.pending.size() > LIMIT
                 || state.confirmed.stream().anyMatch(s -> s == null || s.length() != 64)
                 || state.pending.stream().anyMatch(i -> i == null || i.name() == null || i.material() == null)) {
@@ -342,7 +354,7 @@ public final class ArchiveQueue implements AutoCloseable {
         Path temporary = directory.resolve("state.tmp");
         var items = List.copyOf(pending.values());
         try (BufferedWriter output = Files.newBufferedWriter(temporary)) {
-            JSON.toJson(new Snapshot(1, items, List.copyOf(confirmed)), output);
+            JSON.toJson(new Snapshot(2, items, List.copyOf(confirmed)), output);
         }
         try (FileChannel file = FileChannel.open(temporary, StandardOpenOption.WRITE)) { file.force(true); }
         Files.move(temporary, directory.resolve("state.json"), StandardCopyOption.REPLACE_EXISTING,
