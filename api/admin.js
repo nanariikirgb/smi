@@ -1,10 +1,41 @@
 const m=require('../lib/moderation');
 const discord=require('../lib/discord');
 const gameItems=require('../lib/game-items');
+const {merge,field}=require('../js/inspector-data');
+const pack=require('../data/inspector-import.json');
+const baseCustom=require('../data/custom-items.json');
+const baseExtra=require('../data/catalog-extra.json');
+const fields=['name','price','rarity','collection'];
+const plain=v=>String(v??'').replace(/[§&][0-9a-fk-orx]/gi,'').trim();
+function sourceIndex(custom,extra){
+ const map=new Map();
+ const add=(key,row,lore)=>{
+  const out=map.get(key)||{};
+  const set=(k,v)=>{if(v!=null&&v!==''&&!Object.hasOwn(out,k))out[k]=v};
+  set('name',plain(row.name));set('price',row.price);set('rarity',row.rarity);set('collection',row.collection);
+  for(const line of lore||[]){const f=field(line);if(f)set(f[0],f[1]);const c=plain(line).match(/^Коллекция\s*:\s*(.+)$/i);if(c)set('collection',c[1]);}
+  map.set(key,out);
+ };
+ for(const row of custom.items||[])add(row.material.toLowerCase().replace(/^minecraft:/,'')+':'+row.customModelData,row,row.lore);
+ for(const row of extra['vehicle-stats']||[])add(row.item.toLowerCase().replace(/^minecraft:/,'')+':'+row.cmd,row,row.description);
+ for(const [key,rows] of Object.entries(extra.rewards||{}))if(rows.length===1)add(key,rows[0],rows[0].lore);
+ return map;
+}
+const resourceIndex=sourceIndex(baseCustom,baseExtra);
+const inspectorIndex=sourceIndex(merge('data/custom-items.json',{items:[]},pack),merge('data/catalog-extra.json',{},pack));
+const mergedIndex=sourceIndex(merge('data/custom-items.json',baseCustom,pack),merge('data/catalog-extra.json',baseExtra,pack));
+function currentFields(key,entry){
+ const values={},sources={},base=resourceIndex.get(key)||{},inspector=inspectorIndex.get(key)||{},merged=mergedIndex.get(key)||{};
+ for(const k of fields){
+  if(entry&&Object.hasOwn(entry,k)){values[k]=entry[k];sources[k]='manual';}
+  else if(Object.hasOwn(merged,k)){values[k]=merged[k];sources[k]=Object.hasOwn(inspector,k)&&String(inspector[k]).toLowerCase()===String(merged[k]).toLowerCase()?'inspector':Object.hasOwn(base,k)&&String(base[k]).toLowerCase()===String(merged[k]).toLowerCase()?'resource':'inspector';}
+ }
+ return {values,sources};
+}
 async function withCurrent(result){
  const db=await m.community();
  const rows=result.rows||[result.row];
- for(const row of rows){if(!row)continue;const entry=db.items[row.key];row.currentCatalog=entry?Object.fromEntries(['name','price','rarity','collection'].filter(k=>Object.hasOwn(entry,k)).map(k=>[k,entry[k]])):null}
+ for(const row of rows){if(!row)continue;const current=currentFields(row.key,db.items[row.key]);row.currentCatalog=current.values;row.currentSources=current.sources}
  return result
 }
 module.exports=async function(req,res){
