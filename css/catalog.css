@@ -268,3 +268,10 @@
 @media(prefers-reduced-motion:reduce){.v2 .tile[data-rarity="Ultra"]::after{animation:none!important}}
 
 .v2 .case-tier{display:block;font-size:10px;color:var(--v2-muted);margin:4px 8px}
+
+/* Editor category visibility */
+#categoryVisibilityDialog{width:min(520px,calc(100vw - 28px));max-height:85vh;overflow:auto}
+#categoryVisibilityRows{display:grid;gap:6px;margin:16px 0}
+.category-visibility-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px;border:1px solid var(--v2-line);border-radius:10px;background:var(--v2-panel)}
+.category-visibility-label{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.category-visibility-row button{flex-shrink:0;min-width:99px}

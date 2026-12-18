@@ -53,7 +53,8 @@ module.exports=async function(req,res){
    return res.json({ok:true,row,logNotified:notification.ok});
   }
   if(req.method==='GET'&&action==='session')return res.json({ok:true});
-  if(req.method==='GET'&&action==='catalog'){const db=await m.community();return res.json({items:db.items,hiddenCases:m.caseHiddenIds(db)})}
+  if(req.method==='GET'&&action==='catalog'){const db=await m.community();return res.json({items:db.items,hiddenCases:m.caseHiddenIds(db),hiddenCategories:m.categoryHiddenNames(db)})}
+  if(req.method==='POST'&&action==='category-visibility'){if(!await m.limit('category-visibility:'+m.ip(req),30,60))return fail(429,'Слишком много изменений');return res.json({ok:true,hiddenCategories:await m.changeCategoryVisibility(data.category,data.hidden)})}
   if(req.method==='POST'&&action==='case-visibility'){if(!await m.limit('case-visibility:'+m.ip(req),30,60))return fail(429,'Слишком много изменений');return res.json({ok:true,hiddenCases:await m.changeCaseVisibility(data.id,data.hidden)})}
   if(req.method==='GET'&&action==='rarity-repair-preview'){const db=await m.community();return res.json({rows:require('../lib/rarity-repair').candidates(db)})}
   if(req.method==='GET'&&action==='item-history'){const key=req.query.key;if(!m.keyOk(key))return fail(400,'Неверная модель');const db=await m.community();return res.json({history:db.history[key]||[],current:db.items[key]||null})}

@@ -1,6 +1,9 @@
 const EDIT_ORIGIN='https://smi-pearl.vercel.app';
 let selectedKeys=new Set(),currentPageItems=[],editing=[],editBusy=false,editGeneration=0;
-function visibleItem(x){const hidden=!!(x.hidden||x.autoHidden);return editorMode&&$('onlyHidden').checked?hidden:!hidden||(editorMode&&$('showHidden').checked)}
+let hiddenCategoryNames=new Set();
+function categoryHidden(x){return hiddenCategoryNames.has(x.cat)}
+function itemHidden(x){return !!(x.hidden||x.autoHidden||categoryHidden(x))}
+function visibleItem(x){const hidden=itemHidden(x);return editorMode&&$('onlyHidden').checked?hidden:!hidden||(editorMode&&$('showHidden').checked)}
 function refreshCategories(){const old=$('cat').value;const values=[...new Set(items.filter(visibleItem).map(x=>x.cat))].sort((a,b)=>a.localeCompare(b,'ru'));$('cat').replaceChildren(new Option('Все категории',''),...values.map(v=>new Option(v,v)));$('cat').value=values.includes(old)?old:'';updateSub(true)}
 function selectedItems(){return items.filter(x=>selectedKeys.has(x.key))}
 function visibilityTargets(hidden){return selectedItems().filter(x=>hidden?!x.hidden&&!x.autoHidden:!!x.hidden)}
@@ -12,7 +15,7 @@ function refreshSelection(){
  $('bulkShow').disabled=editBusy||!show;$('bulkShow').textContent='Вернуть ('+show+')';
  $('clearSelection').disabled=editBusy||!n;$('selectPage').disabled=editBusy||!currentPageItems.length;
  $('showHidden').disabled=editBusy;$('onlyHidden').disabled=editBusy;$('editorLogout').disabled=editBusy;
- $('editorToolbar').setAttribute('aria-busy',String(editBusy));
+ $('categoryVisibilityOpen').disabled=editBusy;$('editorToolbar').setAttribute('aria-busy',String(editBusy));
 }
 function applyCatalogUpdate(updated){
  for(const [key,value] of Object.entries(updated||{})){if(value===null)delete communityItems[key];else communityItems[key]=value}
@@ -42,8 +45,35 @@ async function setSelectedVisibility(hidden){
 async function editorApi(action,data,extra=''){if(location.origin!==EDIT_ORIGIN)throw Error('Редактор доступен на Vercel');const response=await fetch('/api/admin?action='+encodeURIComponent(action)+extra,{method:data===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',...(data===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})});const result=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(Error(result.error||'Ошибка сервера'),{status:response.status});return result}
 function editorMsg(id,msg,error=false){const e=$(id);e.textContent=msg;e.classList.toggle('edit-error',error)}
 function enableEditor(){editorMode=true;devMode=true;$('editorToolbar').hidden=false;refreshDev();refreshSelection();refreshCategories();render()}
-function disableEditor(){editorMode=false;selectedKeys.clear();$('showHidden').checked=false;$('onlyHidden').checked=false;$('editorToolbar').hidden=true;refreshDev();refreshCategories();render()}
-async function syncEditor(){const d=await editorApi('catalog');communityItems=d.items||{};hiddenCaseIds=new Set(d.hiddenCases||[]);if(catalogRaw)buildCatalog(modelIndex,catalogRaw)}
+function disableEditor(){if($('categoryVisibilityDialog').open)$('categoryVisibilityDialog').close();editorMode=false;selectedKeys.clear();$('showHidden').checked=false;$('onlyHidden').checked=false;$('editorToolbar').hidden=true;refreshDev();refreshCategories();render()}
+async function syncEditor(){const d=await editorApi('catalog');communityItems=d.items||{};hiddenCaseIds=new Set(d.hiddenCases||[]);hiddenCategoryNames=new Set(d.hiddenCategories||[]);if(catalogRaw)buildCatalog(modelIndex,catalogRaw)}
+function renderCategoryVisibility(){
+ const counts=new Map();for(const x of items)counts.set(x.cat,(counts.get(x.cat)||0)+1);
+ const names=[...new Set([...counts.keys(),...hiddenCategoryNames])].sort((a,b)=>a.localeCompare(b,'ru'));
+ const list=$('categoryVisibilityRows');list.replaceChildren();
+ for(const name of names){
+  const hidden=hiddenCategoryNames.has(name),row=el('div','category-visibility-row'),label=el('div','category-visibility-label');
+  label.append(el('strong','',name),el('small','muted',(counts.get(name)||0)+' предметов'+(hidden?' · Скрыта':'')));
+  const btn=el('button',hidden?'editor-show':'editor-hide',hidden?'Показать':'Скрыть');btn.type='button';btn.disabled=editBusy;btn.setAttribute('aria-label',(hidden?'Показать категорию ':'Скрыть категорию ')+name);
+  btn.onclick=()=>setCategoryVisibility(name,!hidden);row.append(label,btn);list.append(row);
+ }
+}
+async function setCategoryVisibility(name,hidden){
+ if(!editorMode||editBusy)return;
+ editBusy=true;refreshSelection();renderCategoryVisibility();editorMsg('categoryVisibilityStatus','Сохранение…');
+ try{
+  const result=await editorApi('category-visibility',{category:name,hidden});
+  hiddenCategoryNames=new Set(result.hiddenCategories||[]);
+  const saved=await cacheGet('state','meta:data/community-items.json');if(saved)await cachePut('state','meta:data/community-items.json',{...saved,hiddenCategories:[...hiddenCategoryNames]});
+  refreshCategories();page=0;render();
+  editorMsg('categoryVisibilityStatus',hidden?'Категория скрыта: '+name:'Категория видна: '+name);
+ }catch(e){
+  editorMsg('categoryVisibilityStatus',e.message,true);
+  if(e.status===401){disableEditor();showEditorLogin()}
+ }finally{editBusy=false;refreshSelection();renderCategoryVisibility();render()}
+}
+$('categoryVisibilityOpen').onclick=()=>{if(!editorMode||editBusy)return;renderCategoryVisibility();editorMsg('categoryVisibilityStatus','');$('categoryVisibilityDialog').showModal()};
+$('categoryVisibilityClose').onclick=()=>$('categoryVisibilityDialog').close();
 function showEditorLogin(){if(!$('editorLogin').open)$('editorLogin').showModal();$('editorPassword').focus()}
 async function enterEditor(){if(location.origin!==EDIT_ORIGIN){const url=new URL(EDIT_ORIGIN+'/');url.searchParams.set('edit','1');if(active&&$('detail').open)url.searchParams.set('item',active.key);if($('q').value)url.searchParams.set('q',$('q').value);location.href=url.href;return}try{await syncEditor();enableEditor();await openRequestedItem()}catch(e){if(e.status===401)showEditorLogin();else editorMsg('editorLoginStatus',e.message,true),showEditorLogin()}}
 async function openRequestedItem(){const key=new URLSearchParams(location.search).get('item');if(key){const x=items.find(i=>i.key===key);if(x)await openEditor([x])}}

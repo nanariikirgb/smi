@@ -250,6 +250,20 @@ test('game observations and moderation share the existing catalogue and Redis', 
     assert.ok(hide.body.hiddenCases.includes(id));const publicData=await invoke(publicCatalog,{method:'GET',headers:{}});assert.ok(publicData.body.hiddenCases.includes(id));assert.equal(publicData.body.history,undefined);
     const show=await moderate('case-visibility',{method:'POST',cookie,body:{id,hidden:false}});assert.equal(show.statusCode,200);assert.ok(!show.body.hiddenCases.includes(id));
   });
+  await t.test('category visibility is authenticated, independently persisted and reversible',async()=>{
+    const category='Мебель',before=(await live()).items;
+    assert.equal((await moderate('category-visibility',{method:'POST',body:{category,hidden:true}})).statusCode,401);
+    assert.equal((await moderate('category-visibility',{method:'POST',cookie,body:{category:'',hidden:true}})).statusCode,400);
+    assert.equal((await moderate('category-visibility',{method:'POST',cookie,body:{category,hidden:'true'}})).statusCode,400);
+    const hide=await moderate('category-visibility',{method:'POST',cookie,body:{category,hidden:true}});
+    assert.equal(hide.statusCode,200);assert.ok(hide.body.hiddenCategories.includes(category));
+    const publicData=await invoke(publicCatalog,{method:'GET',headers:{}});
+    assert.ok(publicData.body.hiddenCategories.includes(category));
+    assert.deepEqual((await live()).items,before);
+    const show=await moderate('category-visibility',{method:'POST',cookie,body:{category,hidden:false}});
+    assert.equal(show.statusCode,200);assert.ok(!show.body.hiddenCategories.includes(category));
+    assert.deepEqual((await live()).items,before);
+  });
   await t.test('recent edit history includes values and undo checks revisions',async()=>{
     const key='paper:1',before=(await live()).items[key];
     const edit=await moderate('edit-catalog',{method:'POST',cookie,body:{changes:[{key,expected:before.updatedAt,fields:{description:'Undo test'}}]}});assert.equal(edit.statusCode,200,JSON.stringify(edit.body));

@@ -55,7 +55,7 @@ function v2ExtraFilter(x){
 function v2Norm(s){return String(s||'').toLowerCase().replace(/ё/g,'е').trim()}
 function v2Near(a,b){if(a.length<4||Math.abs(a.length-b.length)>1)return false;if(a===b)return true;let i=0,j=0,err=0;while(i<a.length&&j<b.length){if(a[i]===b[j]){i++;j++;continue}if(++err>1)return false;if(a.length>=b.length)i++;if(b.length>=a.length)j++}return err+(a.length-i)+(b.length-j)<=1}
 function v2Matches(x,q){if(!q)return true;const hay=v2Norm([x.name,x.key,x.model,...x.ids,...x.aliases,...(x.collections||[]),x.sub].join(' '));return v2Norm(q).split(/\s+/).every(w=>hay.includes(w)||hay.split(/[^\p{L}\p{N}]+/u).some(word=>v2Near(w,word)))}
-function v2Remember(x){if(x.hidden||x.autoHidden)return;v2HistoryKeys=[x.key,...v2HistoryKeys.filter(k=>k!==x.key)].slice(0,100);v2Write('history',v2HistoryKeys)}
+function v2Remember(x){if(itemHidden(x))return;v2HistoryKeys=[x.key,...v2HistoryKeys.filter(k=>k!==x.key)].slice(0,100);v2Write('history',v2HistoryKeys)}
 function v2ResetFilters(){for(const id of ['q','cat','kind','sub','named','v2Rarity'])$(id).value='';updateSub();page=0}
 function v2LeaveViews(){recentOnly=false;v2HistoryOnly=false;$('recentButton').setAttribute('aria-pressed','false');$('v2History').setAttribute('aria-pressed','false')}
 const v2FilterIds=['cat','kind','sub','named','v2Rarity'];

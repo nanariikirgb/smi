@@ -46,6 +46,18 @@ test('release catalog is the primary interface',()=>{
  assert.doesNotMatch(html,/id="(?:v2Commands|v2CommandDialog|v2Similar|v2CopyName)"/);
  assert.doesNotMatch(read('js/ui.js'),/v2ShowCommands|v2CopyName|v2Similar|Копировать название/);
  vm.runInContext("editorMode=true",context);elements.get('onlyHidden').checked=true;assert.equal(vm.runInContext("visibleItem({hidden:true})",context),true);assert.equal(vm.runInContext("visibleItem({hidden:false})",context),false);elements.get('onlyHidden').checked=false;vm.runInContext("editorMode=false",context);
+ vm.runInContext("hiddenCategoryNames=new Set(['Мебель'])",context);
+ assert.equal(vm.runInContext("visibleItem({cat:'Мебель',hidden:false})",context),false);
+ assert.equal(vm.runInContext("visibleItem({cat:'Одежда',hidden:false})",context),true);
+ vm.runInContext("editorMode=true",context);
+ elements.get('showHidden').checked=true;
+ assert.equal(vm.runInContext("visibleItem({cat:'Мебель',hidden:false})",context),true);
+ elements.get('onlyHidden').checked=true;
+ assert.equal(vm.runInContext("visibleItem({cat:'Одежда',hidden:false})",context),false);
+ vm.runInContext("hiddenCategoryNames.clear();editorMode=false",context);
+ elements.get('showHidden').checked=false;elements.get('onlyHidden').checked=false;
+ assert.equal(vm.runInContext("visibleItem({cat:'Мебель',hidden:true})",context),false);
+ assert.equal(typeof elements.get('categoryVisibilityOpen').onclick,'function');
  for(const style of ['minimal','gradient','glass','gaming']){
   vm.runInContext('v2Prefs.cardStyle='+JSON.stringify(style)+';v2ApplyPrefs()',context);
   assert.equal(document.body.dataset.cardStyle,style);
