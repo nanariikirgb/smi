@@ -45,13 +45,13 @@ final class ItemReader {
         }
     }
     private static String literal(String json, boolean requireStyle) {
-        if (json.length() > 2048) return "";
+        if (json.length() > 16384) return "";
         try {
             Literal text = new Literal();
             text.append(JsonParser.parseString(json), 0);
             String raw = text.value.toString();
             if (requireStyle && !text.styled && !FORMAT.matcher(raw).find()) return "";
-            return FORMAT.matcher(raw).replaceAll("").strip();
+            return FORMAT.matcher(raw).replaceAll("").replaceAll("\\p{Co}", "").replace("§", "").strip();
         } catch (RuntimeException ignored) {
             return "";
         }
